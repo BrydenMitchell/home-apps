@@ -1,0 +1,194 @@
+#!/bin/bash
+# Installs and looks after the small apps on the container apps (111). Runs there as root.
+#   home-app receive COMMIT          unpack a copy of the repo from the input
+#   home-app install NAME COMMIT     install or update an app from it, and rebuild the homepage
+#   home-app undo NAME [--data]      go back to the version before; --data also puts back the data saved at that moment
+#   home-app copy [NAME]             copy the databases now (runs nightly for every app, and before each install)
+#   home-app copies NAME             list an app's copies
+#   home-app restore NAME COPY       put one copy back, after copying the current data
+#   home-app status                  every app, its version and whether it answers
+#   home-app retire NAME             take an app offline; its last version and data go to /var/backups/apps/retired
+# Copies hold the databases. Other saved files, such as photos, are in the container's own nightly backups.
+set -euo pipefail
+umask 022
+APPS=/opt/apps DATA=/var/lib/apps COPIES=/var/backups/apps INCOMING=/var/lib/home-app/incoming
+SITES=/etc/nginx/sites-enabled ENABLED=/var/lib/home-app/installed DOMAIN=bmpv.ca
+RESERVED=" home bingo plex proxmox nas unifi vpn approver setup homepage server starter briefs retired "
+
+die() { echo "home-app: $*" >&2; exit 1; }
+valid() { [[ $1 =~ ^[a-z][a-z0-9-]{1,20}$ && $RESERVED != *" $1 "* ]] || die "not an app name: $1"; }
+commit() { [[ $1 =~ ^[0-9a-f]{40}$ ]] || die "give the full 40-character commit"; }
+installed() { valid "$1"; [ -e "$ENABLED/$1" ] || die "$1 is not installed"; }
+version() { readlink "$APPS/$1/$2" 2>/dev/null || true; }
+point() { ln -sfn "$3" "$APPS/$1/$2.new"; mv -T "$APPS/$1/$2.new" "$APPS/$1/$2"; }
+
+answers() { # waits up to 15 seconds for the app's own check
+  for _ in $(seq 30); do
+    [ "$(curl -s -m 5 --unix-socket "/run/apps/$1/app.sock" http://localhost/health || true)" = ok ] && return 0
+    sleep 0.5
+  done
+  return 1
+}
+
+trim() { # reads names, newest first, and deletes all but the first $2 in the copies of app $1
+  tail -n "+$(($2 + 1))" | while read -r old; do rm -f "${COPIES:?}/${1:?}/${old:?}"; done
+}
+
+copy_now() { # $1 app, $2 label. The app's own account reads the data, so a tampered app can't trick root
+  local file all
+  installed "$1"
+  runuser -u "app-$1" -- test -f "$DATA/$1/app.db" || return 0
+  install -d -m 700 "$COPIES" "$COPIES/$1"
+  file="$COPIES/$1/$(date +%Y%m%d-%H%M%S)-$2.db.gz"
+  if ! runuser -u "app-$1" -- bash -c 'set -eo pipefail; umask 077; t=$(mktemp -d); trap '\''rm -rf "${t:?}"'\'' EXIT
+      sqlite3 -cmd ".timeout 10000" "$1" ".backup $t/c" >&2; gzip -c "$t/c"' x "$DATA/$1/app.db" > "$file.part"; then
+    rm -f "${file:?}.part"; die "could not copy the data of $1"
+  fi
+  mv "$file.part" "$file"
+  # 14 nightly copies, and the last 10 of the others
+  all=$(ls -1r "$COPIES/$1")
+  { grep -- '-nightly\.db\.gz$' <<< "$all" || true; } | trim "$1" 14
+  { grep '\.db\.gz$' <<< "$all" | grep -v -- '-nightly\.db\.gz$' || true; } | trim "$1" 10
+  basename "$file"
+}
+
+put_back() { # $1 app, $2 copy; the app must be stopped
+  gzip -t "$COPIES/$1/$2" || die "that copy is damaged"
+  gzip -dc "$COPIES/$1/$2" | runuser -u "app-$1" -- bash -c 'set -e; umask 077; cd "${1:?}"; cat > app.db.new
+    rm -f app.db-wal app.db-shm app.db-journal; mv app.db.new app.db' x "$DATA/$1"
+}
+
+homepage() { python3 -I /opt/homepage/build.py /var/www/home --installed "$ENABLED"; chmod 644 /var/www/home/index.html; }
+
+internet() { # an app without "internet=yes" can only talk to nginx
+  local d="/etc/systemd/system/app@$1.service.d"
+  if grep -qx 'internet=yes' "$APPS/$1/current/app.conf" 2>/dev/null; then
+    install -d "$d"; printf '[Service]\nRestrictAddressFamilies=AF_INET AF_INET6\n' > "$d/internet.conf"
+  else rm -f "${d:?}/internet.conf"; fi
+  systemctl daemon-reload
+}
+
+site() {
+  cat > "/etc/nginx/sites-available/app-$1" <<NGINX
+server {
+    listen 80;
+    server_name $1.$DOMAIN;
+    client_max_body_size 20m;
+    location / {
+        proxy_pass http://unix:/run/apps/$1/app.sock;
+        proxy_set_header Host \$host;
+        proxy_set_header X-Real-IP \$remote_addr;
+    }
+}
+NGINX
+  ln -sfn "../sites-available/app-$1" "$SITES/app-$1"
+  if ! nginx -t -q; then rm -f "${SITES:?}/app-${1:?}"; return 1; fi
+  systemctl reload nginx
+  for _ in $(seq 20); do  # nginx takes a moment to use the new settings
+    [ "$(curl -s -m 5 -H "Host: $1.$DOMAIN" http://127.0.0.1/health || true)" = ok ] && return 0
+    sleep 0.25
+  done
+  echo "nginx does not reach $1" >&2; rm -f "${SITES:?}/app-${1:?}"; return 1
+}
+
+offline() { # stops an app and takes away its page and link; its files and data stay
+  systemctl disable -q --now "app@$1" || true
+  rm -f "${SITES:?}/app-${1:?}" "${ENABLED:?}/${1:?}"
+  systemctl reload nginx
+  homepage
+}
+
+drop() { rm -rf "${APPS:?}/${1:?}/${2:?}"; }  # one version of one app
+again() { systemctl reset-failed "app@$1" || true; systemctl start "app@$1" || true; answers "$1"; }
+
+[ "$(id -u)" = 0 ] || die "run as root"
+exec 9>/run/home-app.lock; flock -w 120 9 || die "another home-app is still running"
+cmd=${1:-}; [ $# = 0 ] || shift
+case $cmd in
+receive)
+  [ $# = 1 ] || die "receive COMMIT"; commit "$1"
+  t=$(mktemp -d "$INCOMING/new.XXXXXX"); trap 'rm -rf "${t:?}"' EXIT
+  # git archive writes the commit into the file, so a copy of another version is noticed
+  cat > "$t/repo.tar"; [ "$(git get-tar-commit-id < "$t/repo.tar" 2>/dev/null)" = "$1" ] || die "the input is not commit $1"
+  mkdir "$t/repo"; tar -x --no-same-owner --no-same-permissions -C "$t/repo" -f "$t/repo.tar"
+  [ -z "$(find "$t/repo" ! -type f ! -type d)" ] || die "the repo holds a link or special file"
+  rm -rf "${INCOMING:?}/${1:?}"; touch "$t/repo"; mv "$t/repo" "$INCOMING/$1"
+  ls -1t "$INCOMING" | grep -xE '[0-9a-f]{40}' | tail -n +4 | while read -r old; do rm -rf "${INCOMING:?}/${old:?}"; done
+  echo "received $1" ;;
+
+install)
+  [ $# = 2 ] || die "install NAME COMMIT"; valid "$1"; commit "$2"; n=$1 src="$INCOMING/$2"
+  [ -f "$src/$n/app.py" ] || die "commit $2 has no app $n; send it first with receive"
+  id "app-$n" >/dev/null 2>&1 || useradd --system --user-group --no-create-home --home-dir "$DATA/$n" --shell /usr/sbin/nologin "app-$n"
+  usermod -aG "app-$n" www-data   # nginx may open this app's door; the other apps may not
+  old="" saved=""
+  if [ -e "$ENABLED/$n" ]; then old=$(version "$n" current); saved=$(copy_now "$n" "before-${2:0:12}"); fi
+  rel="$2-$(date +%s)"; install -d "$APPS/$n"; cp -r "$src/$n" "$APPS/$n/$rel"; drop "$n" "$rel/tests"
+  chown -R root:root "$APPS/$n/$rel"; chmod -R u=rwX,go=rX "$APPS/$n/$rel"
+  point "$n" current "$rel"; internet "$n"
+  systemctl enable -q "app@$n"; systemctl restart "app@$n" || true
+  if ! answers "$n" || ! site "$n"; then
+    journalctl -u "app@$n" -n 30 --no-pager >&2 || true
+    systemctl stop "app@$n" || true
+    if [ -n "$old" ]; then
+      point "$n" current "$old"; internet "$n"; [ -z "$saved" ] || put_back "$n" "$saved"
+      again "$n" || die "the new version failed, and the old one does not answer either"
+      site "$n" || true; drop "$n" "$rel"; die "the new version did not work, so the old one is back with its data"
+    fi
+    systemctl disable -q "app@$n" || true; drop "$n" current; drop "$n" "$rel"; systemctl reload nginx || true
+    die "$n did not start; nothing is live"
+  fi
+  if [ -n "$old" ]; then point "$n" previous "$old"; printf '%s' "$saved" > "$APPS/$n/previous-data"
+  else drop "$n" previous; drop "$n" previous-data; fi
+  touch "$ENABLED/$n"
+  install -m 644 "$src"/homepage/{build.py,template.html,sites.json} /opt/homepage/; homepage
+  now=$(version "$n" current); before=$(version "$n" previous)
+  ls -1 "$APPS/$n" | grep -E '^[0-9a-f]{40}-' | while read -r d; do [ "$d" = "$now" ] || [ "$d" = "$before" ] || drop "$n" "$d"; done
+  echo "$n is live at https://$n.$DOMAIN, version ${2:0:12}" ;;
+
+undo)
+  [ $# = 1 ] || [ "${2:-}" = --data ] || die "undo NAME [--data]"; installed "$1"; n=$1
+  old=$(version "$n" previous)
+  if [ -z "$old" ]; then offline "$n"; echo "$n had no version before this one, so it is offline. Its data is still in $DATA/$n"; exit; fi
+  now=$(version "$n" current); saved=$(cat "$APPS/$n/previous-data" 2>/dev/null || true)
+  if [ "${2:-}" = --data ]; then [ -n "$saved" ] && [ -f "$COPIES/$n/$saved" ] || die "the data from before is gone; nothing changed"; fi
+  mine=$(copy_now "$n" before-undo)
+  systemctl stop "app@$n"
+  if [ "${2:-}" = --data ]; then put_back "$n" "$saved"; fi
+  point "$n" current "$old"; internet "$n"
+  if ! again "$n"; then
+    systemctl stop "app@$n" || true; point "$n" current "$now"; internet "$n"; [ -z "$mine" ] || put_back "$n" "$mine"
+    again "$n" || die "neither version answers"
+    die "the older version did not start, perhaps because the data is newer; try --data. Nothing changed"
+  fi
+  point "$n" previous "$now"; printf '%s' "$mine" > "$APPS/$n/previous-data"
+  echo "$n is back to version ${old:0:12}" ;;
+
+copy)
+  if [ $# = 1 ]; then copy_now "$1" manual; exit; fi
+  bad=0; for f in "$ENABLED"/*; do [ -e "$f" ] || continue; ( copy_now "$(basename "$f")" nightly ) || bad=1; done; exit $bad ;;
+copies) [ $# = 1 ] || die "copies NAME"; valid "$1"; ls -lh "$COPIES/$1" ;;
+restore)
+  [ $# = 2 ] || die "restore NAME COPY"; installed "$1"
+  [[ $2 =~ ^[0-9]{8}-[0-9]{6}-[a-z0-9-]+\.db\.gz$ && -f $COPIES/$1/$2 ]] || die "no such copy; see: home-app copies $1"
+  mine=$(copy_now "$1" before-restore); systemctl stop "app@$1"; put_back "$1" "$2"
+  if ! again "$1"; then
+    systemctl stop "app@$1" || true; [ -z "$mine" ] || put_back "$1" "$mine"
+    again "$1" || die "the app does not answer with either copy"
+    die "the app did not start with that copy, so the data from before is back"
+  fi
+  echo "$1 now has the data of $2; the data from before is in $mine" ;;
+status)
+  for f in "$ENABLED"/*; do [ -e "$f" ] || { echo "no apps installed"; exit; }
+    n=$(basename "$f"); v=$(version "$n" current); s="DOES NOT ANSWER"
+    if [ "$(curl -s -m 5 --unix-socket "/run/apps/$n/app.sock" http://localhost/health || true)" = ok ]; then s=answers; fi
+    echo "$n  ${v:0:12}  $s  last copy: $(ls -1 "$COPIES/$n" 2>/dev/null | tail -1)"; done ;;
+retire)
+  [ $# = 1 ] || die "retire NAME"; installed "$1"; n=$1; copy_now "$n" retired >/dev/null
+  offline "$n"; r="$COPIES/retired/$n-$(date +%Y%m%d-%H%M%S)"; install -d -m 700 "$COPIES/retired" "$r"
+  mv "$APPS/$n" "$r/app"; [ ! -d "$DATA/$n" ] || mv "$DATA/$n" "$r/data"; [ ! -d "$COPIES/$n" ] || mv "$COPIES/$n" "$r/copies"
+  rm -f "/etc/nginx/sites-available/app-${n:?}" "/etc/systemd/system/app@${n:?}.service.d/internet.conf"
+  systemctl daemon-reload; gpasswd -d www-data "app-$n" >/dev/null || true; userdel "app-$n"
+  echo "$n is offline; everything it had is in $r" ;;
+*) sed -n '2,11p' "$0"; exit 1 ;;
+esac

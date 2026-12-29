@@ -1,0 +1,19 @@
+{% extends "base.html" %}
+{% block main %}
+<form class="add" method="post" action="{{ url_for('add') }}">
+<label for="text">New item</label>
+<div><input id="text" name="text" maxlength="200" required autocomplete="off"><button>Add</button></div>
+</form>
+{% if items %}
+<ul>
+{% for item in items %}
+<li{% if item.done %} class="done"{% endif %}>
+<span>{{ item.text }}</span>
+<form method="post" action="{{ url_for('toggle', item=item.id) }}"><button class="quiet" aria-label="{{ 'Reopen' if item.done else 'Finish' }} {{ item.text }}">{{ "Reopen" if item.done else "Finish" }}</button></form>
+</li>
+{% endfor %}
+</ul>
+{% else %}
+<p class="soft">Nothing here yet. Add the first item above.</p>
+{% endif %}
+{% endblock %}
