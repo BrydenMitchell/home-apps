@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
 """Starts a new app from the starter, and lists it on the homepage.
-Usage: ./new-app NAME "TITLE" "SHORT NOTE" [--admin]     such as: ./new-app recipes "Recipes" "What we cook"
-Needs Pillow for the icon."""
+Usage: ./new-app NAME "TITLE" "SHORT NOTE" [--admin] [--link]     such as: ./new-app recipes "Recipes" "What we cook"
+--link only adds the homepage link, for a site that runs on its own machine, such as ai. Without it, Pillow is needed for the icon."""
 import json, re, shutil, sys
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-RESERVED = {"home", "bingo", "plex", "proxmox", "nas", "unifi", "vpn", "approver", "setup", "homepage", "server", "starter", "briefs", "retired"}
+RESERVED = {"home", "bingo", "plex", "proxmox", "nas", "unifi", "vpn", "ai", "models", "approver", "setup", "homepage", "server", "starter", "briefs", "retired"}
 
 def icon(title, path):
     from PIL import Image, ImageDraw, ImageFont
@@ -15,25 +15,34 @@ def icon(title, path):
     image.save(path)
 
 def main():
-    args = [a for a in sys.argv[1:] if a != "--admin"]
+    args = [a for a in sys.argv[1:] if a not in ("--admin", "--link")]
+    link = "--link" in sys.argv
     if len(args) != 3:
         sys.exit(__doc__)
     name, title, note = args
-    if not re.fullmatch(r"[a-z][a-z0-9-]{1,20}", name) or name in RESERVED or (HERE / name).exists():
+    sites = HERE / "homepage" / "sites.json"
+    entries = json.loads(sites.read_text())
+    url = f"https://{name}.bmpv.ca"
+    if any(e["url"] == url for e in entries):
+        sys.exit(f"{name}: already on the homepage")
+    if not re.fullmatch(r"[a-z][a-z0-9-]{1,20}", name) or (HERE / name).exists() or (name in RESERVED and not link):
         sys.exit(f"{name}: taken, or not a short lowercase name")
     if any(c in title + note for c in '<>&"{}\\\n'):
         sys.exit('The title and note can\'t contain < > & " { } or \\')
+    entry = {"group": "Admin" if "--admin" in sys.argv else "Everyday", "name": title, "note": note, "url": url, "icon": "page"}
+    if not link:
+        start(name, title, note)
+        entry["app"] = name  # shows only while the app is installed
+    entries.append(entry)
+    sites.write_text("[\n" + ",\n".join("  " + json.dumps(e, ensure_ascii=False) for e in entries) + "\n]\n")
+    print(f"Added the homepage link of {name}." if link else f"Made {name}/ and its homepage link. Try it with: python3 {name}/app.py")
+
+def start(name, title, note):
     folder = HERE / name
     shutil.copytree(HERE / "starter", folder, ignore=shutil.ignore_patterns("__pycache__", ".pytest_cache", "data"))
     for file in (folder / "app.py", folder / "templates" / "base.html"):
         file.write_text(file.read_text().replace("@TITLE@", title).replace("@NOTE@", note))
     icon(title, folder / "static" / "icon.png")
-    sites = HERE / "homepage" / "sites.json"
-    entries = json.loads(sites.read_text())
-    entries.append({"group": "Admin" if "--admin" in sys.argv else "Everyday", "name": title, "note": note,
-                    "url": f"https://{name}.bmpv.ca", "icon": "page", "app": name})
-    sites.write_text("[\n" + ",\n".join("  " + json.dumps(e, ensure_ascii=False) for e in entries) + "\n]\n")
-    print(f"Made {name}/ and its homepage link. Try it with: python3 {name}/app.py")
 
 if __name__ == "__main__":
     main()

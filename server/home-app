@@ -2,6 +2,7 @@
 # Installs and looks after the small apps on the container apps (111). Runs there as root.
 #   home-app receive COMMIT          unpack a copy of the repo from the input
 #   home-app install NAME COMMIT     install or update an app from it, and rebuild the homepage
+#   home-app homepage COMMIT         put the homepage of that copy live, for a link to a site on another machine
 #   home-app undo NAME [--data]      go back to the version before; --data also puts back the data saved at that moment
 #   home-app copy [NAME]             copy the databases now (runs nightly for every app, and before each install)
 #   home-app copies NAME             list an app's copies
@@ -13,7 +14,7 @@ set -euo pipefail
 umask 022
 APPS=/opt/apps DATA=/var/lib/apps COPIES=/var/backups/apps INCOMING=/var/lib/home-app/incoming
 SITES=/etc/nginx/sites-enabled ENABLED=/var/lib/home-app/installed DOMAIN=bmpv.ca
-RESERVED=" home bingo plex proxmox nas unifi vpn approver setup homepage server starter briefs retired "
+RESERVED=" home bingo plex proxmox nas unifi vpn ai models approver setup homepage server starter briefs retired "
 
 die() { echo "home-app: $*" >&2; exit 1; }
 valid() { [[ $1 =~ ^[a-z][a-z0-9-]{1,20}$ && $RESERVED != *" $1 "* ]] || die "not an app name: $1"; }
@@ -58,7 +59,11 @@ put_back() { # $1 app, $2 copy; the app must be stopped
     rm -f app.db-wal app.db-shm app.db-journal; mv app.db.new app.db' x "$DATA/$1"
 }
 
-homepage() { python3 -I /opt/homepage/build.py /var/www/home --installed "$ENABLED"; chmod 644 /var/www/home/index.html; }
+homepage() { # $1 = folder with new homepage files, if any; they are kept only if the page builds
+  local from=${1:-/opt/homepage}
+  python3 -I "$from/build.py" /var/www/home --installed "$ENABLED"; chmod 644 /var/www/home/index.html
+  [ $# = 0 ] || install -m 644 "$from"/{build.py,template.html,sites.json} /opt/homepage/
+}
 
 internet() { # an app without "internet=yes" can only talk to nginx
   local d="/etc/systemd/system/app@$1.service.d"
@@ -141,10 +146,15 @@ install)
   if [ -n "$old" ]; then point "$n" previous "$old"; printf '%s' "$saved" > "$APPS/$n/previous-data"
   else drop "$n" previous; drop "$n" previous-data; fi
   touch "$ENABLED/$n"
-  install -m 644 "$src"/homepage/{build.py,template.html,sites.json} /opt/homepage/; homepage
+  homepage "$src/homepage"
   now=$(version "$n" current); before=$(version "$n" previous)
   ls -1 "$APPS/$n" | grep -E '^[0-9a-f]{40}-' | while read -r d; do [ "$d" = "$now" ] || [ "$d" = "$before" ] || drop "$n" "$d"; done
   echo "$n is live at https://$n.$DOMAIN, version ${2:0:12}" ;;
+
+homepage)
+  [ $# = 1 ] || die "homepage COMMIT"; commit "$1"
+  [ -f "$INCOMING/$1/homepage/sites.json" ] || die "commit $1 is not here; send it first with receive"
+  homepage "$INCOMING/$1/homepage" ;;
 
 undo)
   [ $# = 1 ] || [ "${2:-}" = --data ] || die "undo NAME [--data]"; installed "$1"; n=$1
@@ -190,5 +200,5 @@ retire)
   rm -f "/etc/nginx/sites-available/app-${n:?}" "/etc/systemd/system/app@${n:?}.service.d/internet.conf"
   systemctl daemon-reload; gpasswd -d www-data "app-$n" >/dev/null || true; userdel "app-$n"
   echo "$n is offline; everything it had is in $r" ;;
-*) sed -n '2,11p' "$0"; exit 1 ;;
+*) sed -n '2,12p' "$0"; exit 1 ;;
 esac

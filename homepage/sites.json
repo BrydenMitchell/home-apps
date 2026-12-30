@@ -1,6 +1,7 @@
 [
   {"group": "Everyday", "name": "Bingo", "note": "Yearly bingo cards", "url": "https://bingo.bmpv.ca", "icon": "bingo"},
   {"group": "Everyday", "name": "Plex", "note": "Films and shows", "url": "https://plex.bmpv.ca", "icon": "play"},
+  {"group": "Everyday", "name": "AI", "note": "Private AI chat", "url": "https://ai.bmpv.ca", "icon": "chat"},
   {"group": "Admin", "name": "Proxmox", "note": "Server and containers", "url": "https://proxmox.bmpv.ca", "icon": "server"},
   {"group": "Admin", "name": "NAS", "note": "Files and backups", "url": "https://nas.bmpv.ca", "icon": "disk"},
   {"group": "Admin", "name": "UniFi", "note": "Network and Wi-Fi", "url": "https://unifi.bmpv.ca", "icon": "wifi"},
