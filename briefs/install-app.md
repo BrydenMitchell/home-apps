@@ -11,6 +11,7 @@ Changes wanted:
 1. On jarvis, get the code: git -C /home/claude/home-apps fetch origin. The commit is COMMIT (all 40 characters).
 2. Send it to apps: git -C /home/claude/home-apps archive COMMIT | sudo -u keyholder /usr/local/bin/home-admin apps 'home-app receive COMMIT'
 3. sudo -u keyholder /usr/local/bin/home-admin apps 'home-app install NAME COMMIT'
+   For a site on its own machine, use this instead, after the site works: sudo -u keyholder /usr/local/bin/home-admin apps 'home-app homepage COMMIT'
 
 Leave alone: every other app, the firewall and frontdoor.
 

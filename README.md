@@ -23,6 +23,14 @@ No keys, passwords or real data belong here. Claude on jarvis can read this repo
    ```
 4. After Bryden has tried the preview, merge to main and fill in `briefs/install-app.md` with the full commit.
 
+## Every new site gets a homepage link
+
+- **A small app on `apps`:** `new-app` adds the link, installing the app shows it, and retiring the app removes it.
+- **A site on its own machine, such as ai:** `./new-app NAME "TITLE" "NOTE" --link` adds the link. Put step 3 of `briefs/install-app.md` in the brief that sets up the site, in its form for a link.
+- **Not listed:** names that aren't pages for people, such as models.bmpv.ca.
+
+Put `--admin` after either one if only Bryden needs it.
+
 ## Rules an app must keep
 
 - The database is `app.db` in `APP_DATA`. Change its tables only by adding to `MIGRATIONS`, so that updating is automatic.
