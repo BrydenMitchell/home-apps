@@ -1,4 +1,4 @@
-# Installs the PC switch's helper in Windows. Run it in PowerShell as administrator, from this folder. Safe to run again.
+# Installs the PC switch's helper in Windows. Run it in PowerShell as administrator. Safe to run again.
 #   .\install.ps1 -Switch 10.1.x.x     the address of the PC switch, the only machine that may talk to the helper
 #   .\install.ps1 -Remove              takes everything away again
 param([string]$Switch, [switch]$Remove)
@@ -26,7 +26,7 @@ if ($Remove) {
 if (-not ((bcdedit /enum firmware) -match '\subuntu\s*$')) { throw "Ubuntu isn't in this PC's start list. Nothing was installed." }
 
 New-Item $Program, $Data, "$Data\desk" -ItemType Directory -Force | Out-Null
-Copy-Item helper.ps1, window.ps1, ask.ps1 $Program -Force
+Copy-Item "$PSScriptRoot\helper.ps1", "$PSScriptRoot\window.ps1", "$PSScriptRoot\ask.ps1" $Program -Force
 # Only Windows itself and administrators may see the key. Everyone signed in may leave a word in "desk"
 icacls $Data /inheritance:r /grant '*S-1-5-18:(OI)(CI)F' '*S-1-5-32-544:(OI)(CI)F' '*S-1-5-32-545:(RX)' | Out-Null
 if ($LASTEXITCODE) { throw 'Setting the permissions failed.' }
