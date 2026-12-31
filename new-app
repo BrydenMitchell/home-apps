@@ -25,7 +25,7 @@ def main():
     url = f"https://{name}.bmpv.ca"
     if any(e["url"] == url for e in entries):
         sys.exit(f"{name}: already on the homepage")
-    if not re.fullmatch(r"[a-z][a-z0-9-]{1,20}", name) or (HERE / name).exists() or (name in RESERVED and not link):
+    if not re.fullmatch(r"[a-z][a-z0-9-]{1,20}", name) or (not link and (name in RESERVED or (HERE / name).exists())):
         sys.exit(f"{name}: taken, or not a short lowercase name")
     if any(c in title + note for c in '<>&"{}\\\n'):
         sys.exit('The title and note can\'t contain < > & " { } or \\')

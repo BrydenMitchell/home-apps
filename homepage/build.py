@@ -15,6 +15,7 @@ ICONS = {
     "wifi": "M3 9a13 13 0 0 1 18 0M6.500 13a8 8 0 0 1 11 0M12 18h.01",
     "lock": "M5 11h14v9H5zM8 11V8a4 4 0 0 1 8 0v3",
     "chat": "M4 5h16v11H11l-5 4v-4H4zM8 9h8M8 12h5",
+    "power": "M12 3v9M7 6.500a8 8 0 1 0 10 0",
     "page": "M6 3h8l5 5v13H6zM14 3v5h5M9 13h7M9 17h7",  # for any site without its own
 }
 ARROW = '<svg class="go" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 17L17 7M9 7h8v8"/></svg>'

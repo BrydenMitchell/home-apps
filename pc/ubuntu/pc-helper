@@ -1,0 +1,115 @@
+#!/usr/bin/env python3
+"""The PC switch's helper in Ubuntu (AI mode). It answers only the switch, restarts the PC into Windows, and keeps Windows the default."""
+import hmac
+import json
+import re
+import subprocess
+import threading
+import time
+from http.server import BaseHTTPRequestHandler, HTTPServer
+from pathlib import Path
+
+KEY = Path("/etc/pc-helper.key")
+BOOT = Path("/proc/sys/kernel/random/boot_id").read_text().strip()
+status = {"result": "", "busy_at": 0.0}
+
+
+def run(*command):
+    return subprocess.run(command, capture_output=True, text=True, timeout=20, check=True).stdout
+
+
+def windows(entries):
+    found = re.search(r"^Boot([0-9A-F]{4})\*? Windows Boot Manager", entries, re.M)
+    return found and found[1]
+
+
+def keep_windows_first():
+    """An update of Ubuntu's boot files can put Ubuntu first. The PC must start Windows unless asked otherwise."""
+    entries = run("efibootmgr")
+    order = re.search(r"^BootOrder: (.+)$", entries, re.M)
+    first, order = windows(entries), order[1].split(",") if order else []
+    if first and order and order[0] != first:
+        run("efibootmgr", "-o", ",".join([first] + [e for e in order if e != first]))
+
+
+def watch():
+    """Notes when the graphics card last worked, so that an automatic switch can wait for the AI's answer."""
+    while True:
+        try:
+            if int(run("nvidia-smi", "--query-gpu=utilization.gpu", "--format=csv,noheader,nounits").split()[0]) >= 10:
+                status["busy_at"] = time.monotonic()
+        except Exception:
+            pass
+        time.sleep(2)
+
+
+def restart():
+    try:
+        entry = windows(run("efibootmgr"))
+        if not entry:
+            status["result"] = "Windows isn't in the PC's start list."
+            return
+        run("efibootmgr", "-n", entry)
+        run("systemctl", "reboot")
+    except Exception as error:
+        status["result"] = "The PC couldn't restart into Windows."
+        print(error, flush=True)
+
+
+class Answer(BaseHTTPRequestHandler):
+    timeout = 5
+
+    def reply(self, code, **data):
+        body = json.dumps(data).encode()
+        self.send_response(code)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def allowed(self):
+        if KEY.exists() and hmac.compare_digest(self.headers.get("X-Key", "").encode(), KEY.read_bytes().strip()):
+            return True
+        self.reply(401)
+        return False
+
+    def do_GET(self):
+        if not KEY.exists():
+            return self.reply(200, paired=False)
+        if self.allowed():
+            busy = status["busy_at"] and time.monotonic() - status["busy_at"] < 10
+            self.reply(200, os="ubuntu", boot=BOOT, busy=bool(busy), result=status["result"], seconds=0)
+
+    def do_POST(self):
+        try:
+            data = json.loads(self.rfile.read(min(int(self.headers.get("Content-Length", 0)), 4096)) or "{}")
+        except ValueError:
+            return self.reply(400)
+        if self.path == "/pair" and not KEY.exists():
+            if not re.fullmatch(r"[A-Za-z0-9]{40,}", str(data.get("key", ""))):
+                return self.reply(400)
+            KEY.touch(0o600)
+            KEY.write_text(data["key"])
+            return self.reply(200)
+        if not self.allowed():
+            return
+        if self.path == "/switch" and data.get("to") == "windows":
+            status["result"] = ""
+            self.reply(202)
+            threading.Thread(target=restart).start()
+        elif self.path == "/cancel":
+            self.reply(409)  # the restart starts at once
+        else:
+            self.reply(400)
+
+    def log_message(self, *_):
+        pass
+
+
+if __name__ == "__main__":
+    try:
+        keep_windows_first()
+    except Exception as error:
+        print("couldn't check the start order:", error, flush=True)
+    threading.Thread(target=watch, daemon=True).start()
+    HTTPServer(("0.0.0.0", 9293), Answer).serve_forever()
