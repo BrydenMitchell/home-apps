@@ -19,7 +19,7 @@ class FakePC:
         if self.left:
             self.left -= 1
             if not self.left:
-                self.os, self.boot = self.next or "windows", self.boot + 1
+                self.os, self.boot = None if self.next == "off" else self.next or "windows", self.boot + 1
                 self.next = None
             return None
         if not self.os:
@@ -82,6 +82,26 @@ def test_on_only_wakes(make):
     s.ask("on", "test", False)
     s.run(6)
     assert (s.show()["os"], s.goal) == ("windows", None)
+
+
+@pytest.mark.parametrize("start", ["windows", "ubuntu"])
+def test_shuts_down_and_stays_off(make, start):
+    s = make(os=start)
+    s.ask("off", "test", True)
+    s.run(12)
+    assert (s.show()["os"], s.goal, s.problem, s.helper.woken) == ("off", None, "", 0)
+    s.ask("off", "test", True)
+    s.run()
+    assert s.goal is None and not s.helper.woken
+
+
+def test_shutdown_can_be_cancelled(make):
+    s = make()
+    s.ask("off", "test", True)
+    s.run()
+    s.helper.cancel()
+    s.run()
+    assert s.problem == "Cancelled at the PC." and s.show()["os"] == "windows"
 
 
 def test_gives_up_waking(make):
@@ -154,7 +174,7 @@ def test_page_requests_must_come_from_the_page(web):
     assert web.post("/switch", json={"to": "ubuntu"}).status_code == 403
     assert web.post("/switch", json={"to": "ubuntu"}, headers={"Origin": "https://evil.example", "Sec-Fetch-Site": "cross-site"}).status_code == 403
     good = {"Origin": "http://localhost", "Sec-Fetch-Site": "same-origin"}
-    assert web.post("/switch", json={"to": "off"}, headers=good).status_code == 400
+    assert web.post("/switch", json={"to": "sleep"}, headers=good).status_code == 400
     answer = web.post("/switch", json={"to": "ubuntu"}, headers=good)
     assert answer.status_code == 202 and answer.json["goal"] == "ubuntu" and pc.switch.goal["person"]
 

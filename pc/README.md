@@ -1,6 +1,6 @@
 # PC switch
 
-Shows what the gaming PC is running, wakes it, and switches it between Windows and AI mode (Ubuntu, "gpu-ai"). Windows stays the default: every switch to AI mode counts for one start only.
+Shows what the gaming PC is running, wakes it, shuts it down, and switches it between Windows and AI mode (Ubuntu, "gpu-ai"). Windows stays the default: every switch to AI mode counts for one start only.
 
 | Folder | Runs where | What it does |
 | --- | --- | --- |
@@ -13,6 +13,7 @@ Shows what the gaming PC is running, wakes it, and switches it between Windows a
 
 - **From Windows:** if someone is signed in, they see a 60-second countdown with Cancel and Switch now. Otherwise the PC restarts at once.
 - **From AI mode:** a click on the page restarts the PC at once. A program's request waits for the AI to finish, 10 minutes at most.
+- **Shutting down** works the same way: a countdown in Windows, at once in AI mode.
 - **When the PC is off:** the switch wakes it, which starts Windows, and then switches if AI mode was asked for.
 
 ## For programs (jarvis, home automation)
@@ -21,7 +22,7 @@ Each has its own key, sent as `X-Key`.
 
 ```
 GET  /api/state      {"os": "windows" | "ubuntu" | "off", "busy": false, "goal": null, "stage": null, "seconds": null, "problem": ""}
-POST /api/switch     {"to": "ubuntu" | "windows" | "on" | "cancel"}
+POST /api/switch     {"to": "ubuntu" | "windows" | "on" | "off" | "cancel"}
 ```
 
 A switch is finished when `goal` is null again. `problem` then says what went wrong, or is empty.

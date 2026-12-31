@@ -43,8 +43,11 @@ def watch():
         time.sleep(2)
 
 
-def restart():
+def restart(to):
     try:
+        if to == "off":
+            run("systemctl", "poweroff")
+            return
         entry = windows(run("efibootmgr"))
         if not entry:
             status["result"] = "Windows isn't in the PC's start list."
@@ -52,7 +55,7 @@ def restart():
         run("efibootmgr", "-n", entry)
         run("systemctl", "reboot")
     except Exception as error:
-        status["result"] = "The PC couldn't restart into Windows."
+        status["result"] = "The PC couldn't shut down." if to == "off" else "The PC couldn't restart into Windows."
         print(error, flush=True)
 
 
@@ -93,10 +96,10 @@ class Answer(BaseHTTPRequestHandler):
             return self.reply(200)
         if not self.allowed():
             return
-        if self.path == "/switch" and data.get("to") == "windows":
+        if self.path == "/switch" and data.get("to") in ("windows", "off"):
             status["result"] = ""
             self.reply(202)
-            threading.Thread(target=restart).start()
+            threading.Thread(target=restart, args=[data["to"]]).start()
         elif self.path == "/cancel":
             self.reply(409)  # the restart starts at once
         else:

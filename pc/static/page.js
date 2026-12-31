@@ -3,6 +3,11 @@ const NAMES = {windows: "Windows", ubuntu: "AI mode"}
 let drawn = ""
 
 function describe(s) {
+  if (s.goal === "off") {
+    if (s.stage === "waiting") return ["Waiting for the AI to finish", "Then the PC shuts down."]
+    if (s.seconds > 0) return [`Shutting down in ${s.seconds} seconds`, "The PC shows a countdown, so whoever is using it can cancel."]
+    return ["Shutting down the PC", ""]
+  }
   if (s.goal) {
     const to = NAMES[s.goal]
     if (s.stage === "waking") return ["Waking the PC", to ? `Then it goes to ${to}. This can take a few minutes.` : "This can take a minute."]
@@ -18,8 +23,8 @@ function describe(s) {
 
 function choices(s) {
   if (s.goal) return s.stage === "restarting" ? [] : [["cancel", "Cancel"]]
-  if (s.os === "windows") return [["ubuntu", "Switch to AI mode"]]
-  if (s.os === "ubuntu") return [["windows", "Switch to Windows"]]
+  if (s.os === "windows") return [["ubuntu", "Switch to AI mode"], ["off", "Shut down"]]
+  if (s.os === "ubuntu") return [["windows", "Switch to Windows"], ["off", "Shut down"]]
   return [["windows", "Wake into Windows"], ["ubuntu", "Wake into AI mode"]]
 }
 
@@ -37,7 +42,13 @@ function draw(s) {
     const b = document.createElement("button")
     b.textContent = label
     if (i || to === "cancel") b.className = "second"
-    b.addEventListener("click", () => ask(to))
+    b.addEventListener("click", () => {
+      if (to !== "off" || b.dataset.sure) return ask(to)
+      // A stray tap must not shut the PC down
+      b.dataset.sure = "yes"
+      b.textContent = "Tap again to shut down"
+      setTimeout(() => { delete b.dataset.sure; b.textContent = label }, 4000)
+    })
     return b
   }))
 }
