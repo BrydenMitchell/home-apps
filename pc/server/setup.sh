@@ -18,6 +18,7 @@ table inet pc {
 		meta l4proto { icmp, ipv6-icmp } accept
 		ip saddr 10.1.20.128 tcp dport 8080 accept comment "frontdoor"
 		ip saddr 10.1.20.84 tcp dport 8080 accept comment "jarvis, which also needs its own key"
+		ip saddr { 10.1.20.4, 10.1.20.5, 10.1.20.84 } tcp dport 22 accept comment "Claude access"
 	}
 	chain output {
 		type filter hook output priority filter; policy accept;
@@ -38,7 +39,11 @@ chmod 755 /etc/nftables.conf
 apt-get update -qq
 $apt nftables >/dev/null
 systemctl enable -q nftables; systemctl restart nftables
-systemctl disable -q --now ssh.service ssh.socket 2>/dev/null || true
+# SSH is only for Claude's look-only and approved access, set up by new-machines-access in home-network. Without its keys nobody can sign in
+$apt openssh-server >/dev/null
+printf 'AllowUsers root claude-look\nPermitRootLogin prohibit-password\nPasswordAuthentication no\nKbdInteractiveAuthentication no\n' > /etc/ssh/sshd_config.d/10-pc.conf
+systemctl disable -q --now ssh.socket 2>/dev/null || true
+systemctl enable -q ssh.service; systemctl restart ssh.service
 apt-get full-upgrade -y -qq -o Dpkg::Options::=--force-confold >/dev/null
 $apt curl unattended-upgrades python3-flask python3-waitress >/dev/null
 printf 'APT::Periodic::Update-Package-Lists "1";\nAPT::Periodic::Unattended-Upgrade "1";\n' > /etc/apt/apt.conf.d/20auto-upgrades
