@@ -1,0 +1,24 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>PC switch</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#2743c4">
+<link rel="icon" href="{{ url_for('static', filename='icon.png') }}">
+<link rel="apple-touch-icon" href="{{ url_for('static', filename='icon.png') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body>
+<header><h1>PC switch</h1></header>
+<main>
+<div id="pc" aria-live="polite">
+<p class="now"><span class="dot"></span><span id="now">Looking at the PC…</span></p>
+<p class="soft" id="more"></p>
+</div>
+<p id="problem" role="status" hidden></p>
+<div class="choices" id="choices"></div>
+</main>
+<script src="{{ url_for('static', filename='page.js') }}"></script>
+</body>
+</html>

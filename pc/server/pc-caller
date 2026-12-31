@@ -1,0 +1,17 @@
+#!/bin/bash
+# Which programs may use the PC switch. Runs in the container "pc" as root.
+#   pc-caller add NAME < KEYFILE     reads the program's key from the input, and keeps only its fingerprint
+#   pc-caller remove NAME
+#   pc-caller list
+set -euo pipefail
+dir=/etc/pc-switch
+name(){ [[ ${1:-} =~ ^[a-z][a-z0-9-]{1,30}$ ]] || { echo "Give a short lowercase name." >&2; exit 1; }; }
+case ${1:-} in
+  add) name "${2:-}"; IFS= read -r key || [ -n "$key" ]
+    [[ $key =~ ^[A-Za-z0-9]{40,}$ ]] || { echo "The key must be at least 40 letters and digits." >&2; exit 1; }
+    printf %s "$key" | sha256sum | cut -d' ' -f1 > "$dir/$2.caller"
+    chown root:pc-switch "$dir/$2.caller"; chmod 640 "$dir/$2.caller"; echo "$2 may use the switch.";;
+  remove) name "${2:-}"; rm "$dir/$2.caller"; echo "$2 can't use the switch any more.";;
+  list) cd "$dir"; ls -1 | sed -n 's/\.caller$//p';;
+  *) sed -n '2,5s/^# *//p' "$0"; exit 1;;
+esac
