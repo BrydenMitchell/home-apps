@@ -44,6 +44,7 @@ function Show-Window {{ 'x' | Add-Content '{tmp_path}/shown' }}
 function Get-StartEntries {{ Get-Content -Raw '{tmp_path}/entries' }}
 function Set-NextStart($id) {{ $id | Set-Content '{tmp_path}/next' }}
 function Restart-Now {{ 'x' | Add-Content '{tmp_path}/restarted' }}
+function Stop-Now {{ 'x' | Add-Content '{tmp_path}/stopped' }}
 """)
     (tmp_path / "entries").write_text("""
 Firmware Boot Manager
@@ -104,6 +105,18 @@ def test_windows_counts_down_and_can_be_cancelled(windows):
     assert wait_for((folder / "restarted").exists)
 
 
+def test_windows_shuts_down(windows):
+    folder, helper = windows
+    (folder / "someone").touch()
+    helper.switch("off")
+    assert (folder / "desk/countdown.txt").read_text().endswith(" off")
+    helper.cancel()
+    (folder / "someone").unlink()
+    helper.switch("off")
+    assert wait_for((folder / "stopped").exists)
+    assert not (folder / "restarted").exists() and not (folder / "next").exists()
+
+
 def test_windows_without_ubuntu_does_not_restart(windows):
     folder, helper = windows
     (folder / "entries").write_text("identifier {bootmgr}\ndescription Windows Boot Manager\n")
@@ -141,5 +154,7 @@ def test_ubuntu(ubuntu):
     helper.switch("windows")
     assert wait_for((folder / "restarted").exists)
     assert (folder / "restarted").read_text() == "reboot\n" and "-n 0000" in (folder / "efi").read_text()
+    helper.switch("off")
+    assert wait_for(lambda: (folder / "restarted").read_text() == "reboot\npoweroff\n")
     (folder / "other.key").write_text("z" * 48)
     assert pc.Helper(helper.url, folder / "other.key").state() is None

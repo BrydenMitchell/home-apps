@@ -1,5 +1,5 @@
 # The PC switch's helper in Windows. Runs as SYSTEM from the start of Windows. It answers only the switch (the firewall sees to that),
-# and restarts the PC into Ubuntu once. If somebody is signed in, they first see a 60-second countdown (window.ps1).
+# and restarts the PC into Ubuntu once, or shuts it down. If somebody is signed in, they first see a 60-second countdown (window.ps1).
 param(
   [string]$Data = "$env:ProgramData\PC switch",
   [string]$Listen = 'http://+:9293/',
@@ -17,9 +17,11 @@ function Show-Window { Start-ScheduledTask -TaskPath '\PC switch\' -TaskName 'Co
 function Get-StartEntries { (bcdedit /enum firmware) -join "`n" }
 function Set-NextStart($id) { bcdedit /set '{fwbootmgr}' bootsequence $id | Out-Null; if ($LASTEXITCODE) { throw "bcdedit gave $LASTEXITCODE" } }
 function Restart-Now { shutdown /r /f /t 0 }
+function Stop-Now { shutdown /s /f /t 0 }
 if ($Commands) { . $Commands }
 
 $script:Until = $null
+$script:To = ''
 $script:Result = ''
 $Boot = Get-BootId
 
@@ -29,15 +31,16 @@ function Find-Ubuntu {
   }
 }
 
-function Start-Switch {
+function Start-Switch($to) {
   if ($script:Until) { return }
   $script:Result = ''
-  if (-not (Find-Ubuntu)) { $script:Result = "Ubuntu isn't in the PC's start list."; return }
+  if ($to -ne 'off' -and -not (Find-Ubuntu)) { $script:Result = "Ubuntu isn't in the PC's start list."; return }
+  $script:To = $to
   $seconds = 0
   if (Test-SomeoneIsIn) { $seconds = $Wait }
   $script:Until = [DateTime]::UtcNow.AddSeconds($seconds)
   if ($seconds) {
-    [IO.File]::WriteAllText($Countdown, $script:Until.Ticks.ToString())
+    [IO.File]::WriteAllText($Countdown, "$($script:Until.Ticks) $to")
     try { Show-Window } catch { Write-Output "window: $_" }
   }
 }
@@ -53,17 +56,22 @@ function Invoke-Tick {
     $file = Join-Path $Desk $word
     if (-not (Test-Path $file)) { continue }
     Remove-Item $file -Force -ErrorAction SilentlyContinue
-    if ($word -eq 'start') { Start-Switch }
+    if ($word -eq 'start') { Start-Switch 'ubuntu' }
     elseif ($script:Until -and $word -eq 'now') { $script:Until = [DateTime]::UtcNow }
     elseif ($script:Until) { Stop-Switch 'cancelled' }
   }
   if ($script:Until -and [DateTime]::UtcNow -ge $script:Until) {
     try {
-      Set-NextStart (Find-Ubuntu)
-      Stop-Switch ''
-      Restart-Now
+      if ($script:To -eq 'off') {
+        Stop-Switch ''
+        Stop-Now
+      } else {
+        Set-NextStart (Find-Ubuntu)
+        Stop-Switch ''
+        Restart-Now
+      }
     } catch {
-      Stop-Switch "The PC couldn't restart into AI mode."
+      if ($script:To -eq 'off') { Stop-Switch "The PC couldn't shut down." } else { Stop-Switch "The PC couldn't restart into AI mode." }
       Write-Output "restart: $_"
     }
   }
@@ -105,8 +113,8 @@ function Invoke-Request($context) {
     $left = 0
     if ($script:Until) { $left = [Math]::Max(0, [int][Math]::Ceiling(($script:Until - [DateTime]::UtcNow).TotalSeconds)) }
     Send-Answer $context 200 @{ os = 'windows'; boot = $Boot; busy = $false; result = $script:Result; seconds = $left }
-  } elseif ($what -eq 'POST /switch' -and $data.to -eq 'ubuntu') {
-    Start-Switch
+  } elseif ($what -eq 'POST /switch' -and @('ubuntu', 'off') -contains $data.to) {
+    Start-Switch $data.to
     Send-Answer $context 202 @{}
   } elseif ($what -eq 'POST /cancel') {
     if ($script:Until) { Stop-Switch 'cancelled'; Send-Answer $context 200 @{} } else { Send-Answer $context 409 @{} }

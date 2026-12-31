@@ -78,7 +78,7 @@ class Switch:
         self.pc, self.goal, self.problem, self.misses = None, None, "", 0
 
     def ask(self, to, who, person):
-        """to is windows, ubuntu or on (awake, whatever it starts)."""
+        """to is windows, ubuntu, on (awake, whatever it starts) or off."""
         with self.lock:
             if self.goal and self.goal["to"] == to:
                 self.goal["person"] = self.goal["person"] or person
@@ -119,6 +119,12 @@ class Switch:
         goal, now = self.goal, self.clock()
         if pc and goal["to"] in ("on", pc["os"]):
             return self.end()
+        if not pc and goal["to"] == "off":
+            if self.misses >= 3:
+                self.end()
+            elif goal["sent"]:
+                goal["stage"] = "restarting"
+            return
         if not pc:
             if goal["sent"]:
                 goal["stage"] = "restarting"
@@ -142,6 +148,8 @@ class Switch:
                     self.end("The PC doesn't accept the request.")
                 return
             goal.update(sent=now, boot=pc.get("boot"), stage="switching")
+        elif pc.get("boot") != goal["boot"] and goal["to"] == "off":
+            self.end("The PC restarted instead of shutting down.")
         elif pc.get("boot") != goal["boot"]:
             self.end(f"The PC restarted, but came back in {NAMES[pc['os']]}.")
         elif pc.get("result") == "cancelled":
@@ -149,7 +157,7 @@ class Switch:
         elif pc.get("result"):
             self.end(pc["result"])
         elif now - goal["sent"] > RESTARTING:
-            self.end("The PC didn't restart.")
+            self.end("The PC didn't shut down." if goal["to"] == "off" else "The PC didn't restart.")
 
     def show(self):
         with self.lock:
@@ -198,10 +206,10 @@ def carry_out(who, person):
     try:
         if to == "cancel":
             switch.cancel()
-        elif to in ("windows", "ubuntu", "on"):
+        elif to in ("windows", "ubuntu", "on", "off"):
             switch.ask(to, who, person)
         else:
-            return jsonify(error="to must be windows, ubuntu, on or cancel"), 400
+            return jsonify(error="to must be windows, ubuntu, on, off or cancel"), 400
     except ValueError as error:
         return jsonify(error=str(error)), 409
     return jsonify(switch.show()), 202

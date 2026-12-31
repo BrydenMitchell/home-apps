@@ -2,7 +2,9 @@
 $desk = "$env:ProgramData\PC switch\desk"
 $file = Join-Path $desk 'countdown.txt'
 if (-not (Test-Path $file)) { exit }
-$until = New-Object DateTime ([long][IO.File]::ReadAllText($file)), ([DateTimeKind]::Utc)
+$end, $to = [IO.File]::ReadAllText($file) -split ' '
+$until = New-Object DateTime ([long]$end), ([DateTimeKind]::Utc)
+if ($to -eq 'off') { $what = 'Shutting down'; $button = 'Shut down now' } else { $what = 'Switching to AI mode'; $button = 'Switch now' }
 Add-Type -AssemblyName System.Windows.Forms, System.Drawing
 [Windows.Forms.Application]::EnableVisualStyles()
 function Tell($word) { [IO.File]::WriteAllText((Join-Path $desk $word), '') }
@@ -14,7 +16,7 @@ $form = New-Object Windows.Forms.Form -Property @{
 }
 $title = New-Object Windows.Forms.Label -Property @{ Location = '24,22'; Size = '392,34'; Font = 'Segoe UI Semibold,15' }
 $text = New-Object Windows.Forms.Label -Property @{ Location = '24,62'; Size = '392,50'; Text = 'Save your work first. Everything that is open will be closed.' }
-$now = New-Object Windows.Forms.Button -Property @{ Location = '176,130'; Size = '120,38'; Text = 'Switch now' }
+$now = New-Object Windows.Forms.Button -Property @{ Location = '156,130'; Size = '140,38'; Text = $button }
 $cancel = New-Object Windows.Forms.Button -Property @{ Location = '306,130'; Size = '110,38'; Text = 'Cancel' }
 $now.Add_Click({ Tell 'now'; $form.Tag = 'done'; $form.Close() })
 $cancel.Add_Click({ $form.Close() })
@@ -25,7 +27,7 @@ $form.Controls.AddRange(@($title, $text, $now, $cancel))
 $timer = New-Object Windows.Forms.Timer -Property @{ Interval = 250 }
 $tick = {
   $left = [Math]::Max(0, [int][Math]::Ceiling(($until - [DateTime]::UtcNow).TotalSeconds))
-  $title.Text = "Switching to AI mode in $left seconds"
+  $title.Text = "$what in $left seconds"
   if (-not (Test-Path $file)) { $form.Tag = 'done'; $form.Close() }
 }
 $timer.Add_Tick($tick)
