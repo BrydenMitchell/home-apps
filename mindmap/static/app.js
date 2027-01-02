@@ -534,9 +534,19 @@ $('#bar').addEventListener('submit', async e => {
 addEventListener('hashchange', async () => { if (card && route().page !== 'map') await closeCard(); render(); if (phone.matches) panel.focus({preventScroll: true}); });
 addEventListener('keydown', e => { if (e.key === 'Escape' && card && !$('#sure').open) closeCard(); });
 phone.addEventListener('change', () => render());
-// The keyboard of a phone covers the bottom of the page, where the add bar is. This keeps the page above it
-const seen = window.visualViewport;
-seen?.addEventListener('resize', () => { document.body.style.height = phone.matches && seen.scale < 1.05 ? `${seen.height}px` : ''; if (phone.matches) scrollTo(0, 0); });
+// The keyboard of a phone covers the bottom of the page. This keeps the page above it, and puts away what isn't needed to type
+const seen = window.visualViewport, root = document.documentElement;
+function makeRoom() {
+  const small = phone.matches && seen.scale < 1.05, keys = small && root.clientHeight - seen.height > 120, on = document.activeElement;
+  document.body.style.height = small ? `${seen.height}px` : '';
+  root.classList.toggle('keys', keys);
+  root.style.setProperty('--seen', `${seen.height}px`);
+  root.classList.toggle('thinking', keys && (on.matches('#card>textarea') || (on === document.body && root.classList.contains('thinking'))));  // pressing a button mustn't move it away
+  if (keys && cardBox.contains(on)) on.scrollIntoView({block: 'nearest'});
+  if (phone.matches) scrollTo(0, 0);
+}
+seen?.addEventListener('resize', makeRoom);
+addEventListener('focusin', () => { if (root.classList.contains('keys')) makeRoom(); });
 const unsaved = v => typeof v === 'string' ? v.trim() : ['to', 'why'].some(k => v[k]?.trim());
 addEventListener('beforeunload', e => { if (Object.values(drafts).some(unsaved)) e.preventDefault(); });
 load().then(() => render(), e => toast(e.message));
