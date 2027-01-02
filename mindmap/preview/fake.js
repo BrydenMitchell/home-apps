@@ -10,7 +10,7 @@
     clash('map', undefined, name);
     const s = starts.find(s => s.id === start), m = put('map', {name, purpose: s.purpose, hows: [...s.hows], questions: [...s.questions]});
     s.kinds.forEach(([name, about]) => put('kind', {map: m.id, name, about}));
-    const made = s.sliders.map(([name, low, high, both]) => put('slider', {map: m.id, name, low, high, both: !!both, hidden: false}).id);
+    const made = s.sliders.map(([name, low, high, both]) => put('slider', {map: m.id, name, low, high, both: !!both, hidden: false, low_colour: '', high_colour: ''}).id);
     m.colour = made[s.colour] ?? null; m.size = made[s.size] ?? null; return m;
   }
   const named = (map, name) => of('node', map).find(n => n.name.toLowerCase() === name.toLowerCase());
@@ -100,7 +100,7 @@
       return put('link', {a, b, how: data.how});
     }
     if (data.name) clash(table, data.map, data.name);
-    return put(table, table === 'slider' ? {hidden: false, ...data} : table === 'thought' ? {node: null, link: null, ...data} : data);
+    return put(table, table === 'slider' ? {hidden: false, low_colour: '', high_colour: '', ...data} : table === 'thought' ? {node: null, link: null, ...data} : data);
   };
   document.addEventListener('click', e => { if (e.target.closest('a[download], form[action="/sign-out"] button')) { e.preventDefault(); toast('This works only in the real app.'); } });
   new MutationObserver(() => { map.colours = null; map.draw(); }).observe(document.documentElement, {attributes: true, attributeFilter: ['data-theme']});

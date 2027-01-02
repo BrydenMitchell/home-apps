@@ -16,7 +16,7 @@ button.quiet{background:none;color:var(--accent);padding:0 12px}
 .soft{color:var(--soft)}
 @media(hover:hover){button.quiet:hover{background:var(--hover)}}
 /* ---- this app ---- */
-:root{--like:light-dark(#0b8574,#3fc9b2);--dislike:light-dark(#c2501c,#f2915e);--neutral:light-dark(#8a8e9c,#8f93a1);--edge:light-dark(#b4b8c6,#4d505c);--danger:light-dark(#b3261e,#ff9d94)}
+:root{--green:light-dark(#0b8574,#3fc9b2);--orange:light-dark(#c2501c,#f2915e);--grey:light-dark(#8a8e9c,#8f93a1);--neutral:var(--grey);--red:light-dark(#c4262e,#ff6f73);--yellow:light-dark(#c29200,#f2c83f);--lime:light-dark(#5f9400,#a9d65c);--blue:light-dark(#2b6cd4,#74a7ff);--purple:light-dark(#7547cf,#b596ff);--pink:light-dark(#c8398f,#ff8bca);--brown:light-dark(#85563a,#c99b7b);--edge:light-dark(#b4b8c6,#4d505c);--danger:light-dark(#b3261e,#ff9d94)}
 [hidden]{display:none!important}
 html,body{height:100%}
 body{position:relative;display:flex;flex-direction:column;overflow:hidden}
@@ -45,7 +45,7 @@ canvas.over{cursor:pointer}
 #legend{position:absolute;left:16px;bottom:12px;right:16px;display:flex;flex-wrap:wrap;gap:2px 14px;font-size:14px;color:var(--soft);pointer-events:none}
 #legend span{display:flex;align-items:center;gap:5px}
 .mark{flex:none;width:18px;height:18px}
-.like{fill:var(--like)}.neutral{fill:var(--neutral)}.dislike{fill:var(--dislike)}.unrated{fill:none;stroke:var(--neutral);stroke-width:.3}
+.unrated{fill:none;stroke:var(--neutral);stroke-width:.3}
 #empty{position:absolute;inset:0;display:grid;place-content:center;text-align:center;padding:40px;color:var(--soft);pointer-events:none;margin:0}
 #card{position:absolute;width:340px;max-height:calc(100% - 16px);overflow-y:auto;background:var(--bg);border:1px solid var(--line);border-radius:12px;padding:16px;box-shadow:0 8px 28px #0003;overscroll-behavior:contain}
 #card.docked{right:16px;top:16px;bottom:auto;max-height:calc(100% - 32px)}
@@ -99,7 +99,7 @@ input[list]::-webkit-calendar-picker-indicator{display:none!important}  /* the b
 input.name{font-size:32px;line-height:1.15;font-weight:700;border-color:transparent;padding:6px 10px;margin:0 -11px 12px;width:calc(100% + 22px)}
 @media(hover:hover){input.name:hover{border-color:var(--line)}}
 .rate{margin-top:18px}
-.more{display:inline-block;padding:10px 0}label[for=kind]{margin-top:16px}
+.more{display:inline-block;padding:10px 0}
 .rate div{display:flex;justify-content:space-between;align-items:baseline;gap:10px}.rate div>span{flex:none;white-space:nowrap}.rate div+input+div{margin-top:-6px}
 .rate label{margin:0}
 .rate output{font-weight:600;color:var(--accent);text-align:right}
@@ -183,3 +183,11 @@ input.name{font-size:26px}
 label>input{font-weight:400;margin-top:6px}
 .sample{display:flex;gap:14px;border:1px solid var(--line);border-radius:8px;padding:10px 12px;margin-top:10px;color:var(--soft)}.sample>:first-child{flex:1;min-width:0}.sample>:last-child{text-align:center;flex:none;max-width:70px}
 .sample .mark{width:auto;height:auto;flex:0 1 auto;min-width:0}.dots{display:flex;align-items:center;justify-content:space-between;height:68px}.sample>:last-child .dots{justify-content:center}.ends{display:flex;justify-content:space-between;gap:12px}.ends>:last-child{text-align:right}
+.track,.rate input::-webkit-slider-runnable-track{height:8px;border-radius:4px;background:linear-gradient(to right,var(--low),var(--middle),var(--high))}
+.rate input::-moz-range-track{height:8px;border-radius:4px;background:linear-gradient(to right,var(--low),var(--middle),var(--high))}
+.rate input{appearance:none;-webkit-appearance:none;width:100%}
+.rate input::-webkit-slider-thumb{-webkit-appearance:none;width:26px;height:26px;margin-top:-9px;border-radius:50%;background:var(--bg);border:3px solid var(--accent)}
+.rate input::-moz-range-thumb{width:20px;height:20px;border-radius:50%;background:var(--bg);border:3px solid var(--accent)}
+.colours{margin-top:16px}.colours fieldset{margin:0 0 12px}.colours .track{margin:4px 0 16px}
+.swatches{display:flex;flex-wrap:wrap;gap:8px}button.swatch{width:40px;height:40px;min-height:0;padding:0;border-radius:50%;border:3px solid var(--bg);box-shadow:0 0 0 1px var(--line)}button.swatch[aria-pressed=true]{box-shadow:0 0 0 3px var(--accent)}
+button.kind{display:inline-flex;align-items:center;gap:7px}.kind .mark{width:16px;height:16px}#card .kinds{margin-top:10px}

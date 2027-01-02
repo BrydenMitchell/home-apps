@@ -40,9 +40,16 @@ async function call(method, path, data) {
 const sliders = () => S.sliders.filter(s => !s.hidden);
 const toneOf = (s, v) => !s || v == null ? null : s.both ? v / 5 : (v - 1) / 4;  // -1 or 0 at the low end, 1 at the high end
 const sizeOf = (s, v) => !s || v == null ? null : s.both ? 3 + v * .4 : v;  // 1 to 5
+const COLOURS = ['grey', 'red', 'orange', 'yellow', 'lime', 'green', 'blue', 'purple', 'pink', 'brown'];  // the same as in app.py
+const endsOf = s => [s.low_colour || (s.both ? 'orange' : 'grey'), s.high_colour || 'green'];
+function tintOf(s, tone) {  // the CSS colour of a rating: from one end to the other, through grey if the slider has a neutral middle
+  if (!s || tone === null) return null;
+  const [low, high] = endsOf(s), from = s.both ? 'grey' : low, part = Math.abs(tone), share = !part ? 0 : from === 'grey' ? .35 + .65 * part : part;
+  return `color-mix(in srgb, var(--${tone < 0 ? low : high}) ${Math.round(share * 100)}%, var(--${from}))`;
+}
 function look(n) {  // what the map shows of a node: its colour, size and shape
   const pick = id => { const s = sliders().find(s => s.id === id); return [s, s && n.ratings[id]]; };
-  n.tone = toneOf(...pick(S.map.colour)); n.size = sizeOf(...pick(S.map.size)); n.shape = Math.max(0, S.kinds.findIndex(k => k.id === n.kind)) % SHAPES.length;
+  n.tone = toneOf(...pick(S.map.colour)); n.tint = tintOf(pick(S.map.colour)[0], n.tone); n.size = sizeOf(...pick(S.map.size)); n.shape = Math.max(0, S.kinds.findIndex(k => k.id === n.kind)) % SHAPES.length;
 }
 async function load() {
   A = await call('GET', '/api/maps');
@@ -81,7 +88,8 @@ const privacy = (table, row, what) => h('label', {className: 'switch'}, h('input
 function mark(n) {
   const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg'), path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
   svg.setAttribute('viewBox', '-1.35 -1.35 2.7 2.7'); svg.setAttribute('aria-hidden', 'true');
-  svg.setAttribute('class', `mark ${n.tone === null ? 'unrated' : n.tone > 0 ? 'like' : n.tone < 0 ? 'dislike' : 'neutral'}`);
+  svg.setAttribute('class', `mark${n.tint ? '' : ' unrated'}`);
+  if (n.tint) path.style.fill = n.tint;
   path.setAttribute('d', SHAPES[n.shape]); svg.append(path); return svg;
 }
 
@@ -114,6 +122,18 @@ function word(s, v) {
   const end = v < 0 ? s.low : s.high;
   return v === 0 ? 'Neutral' : Math.abs(v) === 5 ? end : `${Math.abs(v) > 2 ? 'Mostly' : 'Slightly'} “${end.toLowerCase()}”`;
 }
+function paint(track, s) {  // the slider's colours, along its track
+  const [low, high] = endsOf(s);
+  track.style.setProperty('--low', `var(--${low})`); track.style.setProperty('--middle', s.both ? 'var(--grey)' : `color-mix(in srgb, var(--${low}), var(--${high}))`); track.style.setProperty('--high', `var(--${high})`);
+  return track;
+}
+function swatches(d, both) {  // a colour for each end. d is what is being filled in for the slider
+  const now = () => ({...d, both}), track = paint(h('div', {className: 'track'}), now()), row = (key, i, label) => h('fieldset', {}, h('legend', {}, label), h('div', {className: 'swatches'}, COLOURS.map(c => {
+    const b = btn('', () => { d[key] = c; paint(track, now()); for (const x of b.parentNode.children) x.setAttribute('aria-pressed', String(x === b)); }, 'swatch', {'aria-label': c === 'lime' ? 'light green' : c, title: c === 'lime' ? 'light green' : c, 'aria-pressed': String(endsOf(now())[i] === c)});
+    b.style.background = `var(--${c})`; return b;
+  })));
+  return h('div', {className: 'colours'}, row('low_colour', 0, 'Colour of the low end'), row('high_colour', 1, 'Colour of the high end'), track);
+}
 function rating(n, s) {
   const id = `slider${s.id}`, start = s.both ? 0 : 3, get = () => n.ratings[s.id] ?? null, set = v => { if (v === null) delete n.ratings[s.id]; else n.ratings[s.id] = v; look(n); map.set(S.nodes, S.links); map.draw(); if (side.firstChild) swap(side, nodeList()); };
   const out = h('output', {}), box = h('div', {className: 'rate'}), clear = btn('Clear', () => put(null), 'quiet', {'aria-label': `Clear ${s.name}`});
@@ -125,6 +145,7 @@ function rating(n, s) {
     set(v);
     try { await call('PATCH', `/api/node/${n.id}`, {ratings: {[s.id]: v}}); } catch (e) { set(before); show(before); toast(e.message); }
   };
+  paint(slide, s);
   slide.addEventListener('input', () => show(+slide.value));
   slide.addEventListener('change', () => put(+slide.value));
   slide.addEventListener('click', () => put(+slide.value));  // the middle can be chosen without moving the slider
@@ -205,7 +226,11 @@ function field(n, name, el) {
 }
 const nameField = n => field(n, 'name', h('input', {className: 'name', id: 'name', value: n.name, maxLength: 80, 'aria-label': 'Name', autocomplete: 'off', onkeydown: e => { if (e.key === 'Enter') e.target.blur(); }}));
 const toKinds = () => h('a', {href: '#setup', className: 'small more', onclick: () => setTimeout(() => $('#kinds')?.scrollIntoView(), 60)}, S.kinds.length > 1 ? 'Change kinds' : 'Add other kinds');
-const kindField = n => [h('label', {htmlFor: 'kind'}, 'Kind'), h('select', {id: 'kind', onchange: e => save(() => call('PATCH', `/api/node/${n.id}`, {kind: +e.target.value}))}, S.kinds.map(k => h('option', {value: k.id, selected: k.id === n.kind}, k.name))), h('p', {className: 'soft small'}, S.kinds.find(k => k.id === n.kind)?.about), toKinds()];
+function kindChips(chosen, onpick) {  // one tap to choose what kind of node it is
+  return h('div', {className: 'chips kinds', role: 'group', 'aria-label': 'Kind'}, S.kinds.map((k, i) => h('button', {type: 'button', className: 'chip kind', 'aria-pressed': String(k.id === chosen), onclick: () => k.id !== chosen && onpick(k.id)}, mark({tint: 'currentColor', shape: i % SHAPES.length}), k.name)));
+}
+const setKind = n => kindChips(n.kind, kind => save(() => call('PATCH', `/api/node/${n.id}`, {kind})));
+const kindField = n => [h('h4', {}, 'Kind'), setKind(n), h('p', {className: 'soft small'}, S.kinds.find(k => k.id === n.kind)?.about), toKinds()];
 const rates = n => [sliders().map(s => rating(n, s)), h('a', {href: '#setup', className: 'small more'}, 'Change sliders')];
 const ending = n => h('div', {className: 'end'}, privacy('node', n, 'this node'), btn('Delete node', () => remove('node', n.id, `Delete “${n.name}”, with ${count(thoughtsOf(n.id).length, 'thought')} and ${count(linksOf(n.id).length, 'link')}?`, '#list'), 'danger'));
 function writing(n) {
@@ -216,7 +241,7 @@ const aboutField = n => [h('label', {htmlFor: 'about', className: 'gap'}, 'What 
 function nodePage(id) {
   const n = nodeOf(id);
   if (!n) return [h('p', {}, 'That node isn’t on this map.'), h('a', {href: '#list'}, 'Back to the list')];
-  return phone.matches ? [nameField(n), rates(n), h('h3', {}, 'Thoughts'), h('p', {}, h('a', {href: `#talk-${id}`}, 'Talk it through with the helper')), writing(n), h('h3', {}, 'Details'), kindField(n), aboutField(n), ending(n)] : [nameField(n), writing(n)];
+  return phone.matches ? [nameField(n), kindField(n), rates(n), h('h3', {}, 'Thoughts'), h('p', {}, h('a', {href: `#talk-${id}`}, 'Talk it through with the helper')), writing(n), h('h3', {}, 'Details'), aboutField(n), ending(n)] : [nameField(n), writing(n)];
 }
 function railPage(n) {
   const t = talks[`talk${n.id}`];
@@ -309,11 +334,13 @@ function answersPage() {
 }
 
 // ---- this map's set-up ----
+const SLIDER = [['name', 'Name', 40, true], ['low', 'Low end', 30, true], ['high', 'High end', 30, true]];
+const startOf = (row, fields) => ({...Object.fromEntries(fields.map(([k]) => [k, row[k]])), ...fields === SLIDER && {low_colour: row.low_colour, high_colour: row.high_colour}});
 function editable(table, row, fields, text, actions) {  // a row that turns into a small form
   const key = `${table}${row.id}-set`, e = drafts[key];
-  if (e) return h('li', {}, h('form', {onsubmit: x => { x.preventDefault(); save(async () => { await call('PATCH', `/api/${table}/${row.id}`, e); delete drafts[key]; }); }},
-    fields.map(([k, label, most, needed]) => h('label', {className: 'gap'}, label, h('input', {value: e[k], required: needed, maxLength: most, oninput: x => e[k] = x.target.value}))), h('div', {className: 'row'}, h('button', {}, 'Save'), btn('Cancel', () => { delete drafts[key]; render(true); }, 'quiet'))));
-  const edit = btn('Edit', () => { drafts[key] = Object.fromEntries(fields.map(([k]) => [k, row[k]])); render(true); }, 'quiet', {'aria-label': `Edit ${row.name}`});
+  if (e) return h('li', {id: `${table}-${row.id}`}, h('form', {onsubmit: x => { x.preventDefault(); save(async () => { await call('PATCH', `/api/${table}/${row.id}`, e); delete drafts[key]; }); }},
+    fields.map(([k, label, most, needed]) => h('label', {className: 'gap'}, label, h('input', {value: e[k], required: needed, maxLength: most, oninput: x => e[k] = x.target.value}))), fields === SLIDER && swatches(e, row.both), h('div', {className: 'row'}, h('button', {}, 'Save'), btn('Cancel', () => { delete drafts[key]; render(true); }, 'quiet'))));
+  const edit = btn('Edit', () => { drafts[key] = startOf(row, fields); render(true); }, 'quiet', {'aria-label': `Edit ${row.name}`});
   return h('li', {className: 'line'}, h('p', {}, h('b', {}, row.name), h('span', {className: 'soft small'}, text)), h('div', {className: 'row'}, actions(edit)));
 }
 // A form that stays out of the way until it's wanted
@@ -321,21 +348,20 @@ const opener = (d, text, focus, cls = 'second') => !d.open && btn(text, () => { 
 const closer = d => btn('Cancel', () => { d.open = false; render(true); }, 'quiet');
 function sample(s, key) {  // made-up nodes, drawn as the map would, from the lowest rating to the highest and without one
   const node = v => {
-    const tone = key === 'colour' ? toneOf(s, v) : v === null ? null : 0, r = 9 + 3.2 * (key === 'size' && sizeOf(s, v) || 1.5), svg = mark({tone, shape: 0});
-    if (tone !== null) { svg.setAttribute('class', 'mark'); svg.firstChild.setAttribute('fill', map.fill({tone})); }
+    const tone = key === 'colour' ? toneOf(s, v) : v === null ? null : 0, r = 9 + 3.2 * (key === 'size' && sizeOf(s, v) || 1.5), svg = mark({tint: key === 'colour' ? tintOf(s, tone) : tone === null ? null : 'var(--grey)', shape: 0});
     svg.setAttribute('width', 2.7 * r); svg.setAttribute('height', 2.7 * r); return svg;
   };
   return h('div', {className: 'sample small'}, h('div', {}, h('div', {className: 'dots'}, (s.both ? [-5, -2, 0, 2, 5] : [1, 2, 3, 4, 5]).map(node)), h('div', {className: 'ends'}, h('span', {}, s.low), h('span', {}, s.high))), h('div', {}, h('div', {className: 'dots'}, node(null)), 'Not rated'));
 }
 function setupPage() {
   const m = S.map, set = data => save(() => call('PATCH', `/api/map/${m.id}`, data)), gone = S.sliders.filter(s => s.hidden);
-  const d = drafts.slider = drafts.slider || {name: '', low: '', high: '', both: false}, k = drafts.kind = drafts.kind || {name: '', about: ''};
+  const d = drafts.slider = drafts.slider || {name: '', low: '', high: '', both: false, low_colour: '', high_colour: ''}, k = drafts.kind = drafts.kind || {name: '', about: ''};
   const text = (o, key, props) => h('input', {value: o[key], autocomplete: 'off', oninput: e => o[key] = e.target.value, ...props});
   const lines = (key, label, hint) => [h('h3', {}, label), h('p', {className: 'soft'}, hint), h('textarea', {id: key, rows: Math.min(12, m[key].length + 1), value: (key === 'hows' ? S.words : m[key]).join('\n'), 'aria-label': `${label}, one on each line`, onchange: async e => { if (await set({[key]: e.target.value.split('\n')})) toast('Saved.'); }})];
   const pick = (key, label) => { const s = sliders().find(s => s.id === m[key]); return [pickMenu(key, label), h('p', {className: 'small soft'}, !s ? (key === 'colour' ? 'Nodes stay outlines, without a colour.' : 'Every node is the same size.')
-    : key === 'size' ? 'A higher rating makes a bigger node.' : s.both ? 'The low side turns orange, the high side green. The middle is grey.' : 'The higher the rating, the greener the node. The lowest is grey.', s && !used(s) && ' No node has this rating yet, so rate some to see it on your map.'), s && sample(s, key)]; };
+    : key === 'size' ? 'A higher rating makes a bigger node.' : s.both ? 'From one colour to the other, with grey in the middle.' : 'From one colour to the other as the rating goes up.', s && !used(s) && ' No node has this rating yet, so rate some to see it on your map.'), s && sample(s, key), s && key === 'colour' && btn('Change these colours', () => { drafts[`slider${s.id}-set`] = startOf(s, SLIDER); render(true); $(`#slider-${s.id}`).scrollIntoView({block: 'center'}); }, 'quiet start')]; };
   const pickMenu = (key, label) => h('div', {}, h('label', {htmlFor: key}, label), h('select', {id: key, onchange: e => set({[key]: +e.target.value || null})}, h('option', {value: 0}, 'Nothing'), sliders().map(s => h('option', {value: s.id, selected: s.id === m[key]}, s.name))));
-  const used = s => S.nodes.filter(n => s.id in n.ratings).length, slider = s => editable('slider', s, [['name', 'Name', 40, true], ['low', 'Low end', 30, true], ['high', 'High end', 30, true]], `${s.low} to ${s.high}${used(s) ? ` · ${count(used(s), 'rating')}` : ''}`, edit => s.hidden
+  const used = s => S.nodes.filter(n => s.id in n.ratings).length, slider = s => editable('slider', s, SLIDER, `${s.low} to ${s.high}${used(s) ? ` · ${count(used(s), 'rating')}` : ''}`, edit => s.hidden
     ? [btn('Bring back', () => save(() => call('PATCH', `/api/slider/${s.id}`, {hidden: false})), 'quiet', {'aria-label': `Bring back ${s.name}`}), btn('Delete', () => remove('slider', s.id, `Delete “${s.name}” for good, with its ${count(used(s), 'rating')}?`), 'quiet', {'aria-label': `Delete ${s.name} for good`})]
     : [edit, btn('Remove', () => save(() => call('PATCH', `/api/slider/${s.id}`, {hidden: true})), 'quiet', {'aria-label': `Remove ${s.name}`})]);
   const sets = A.starts.filter(s => s.kinds.length > 1).map(s => s.kinds.filter(([name]) => !S.kinds.some(x => same(x.name, name)))).filter(set => set.length && set.length + S.kinds.length <= 6);
@@ -345,7 +371,7 @@ function setupPage() {
     h('h3', {}, 'Sliders'), h('p', {className: 'soft'}, 'Every node on this map gets these. Removing one keeps its ratings, so you can bring it back.'), h('ul', {className: 'sliders'}, sliders().map(slider)),
     opener(d, 'Add a slider', '#slider-name') || h('form', {className: 'box', onsubmit: e => { e.preventDefault(); save(async () => { await call('POST', '/api/slider', {...d, map: here}); delete drafts.slider; }, '#slider-name'); }}, h('label', {htmlFor: 'slider-name'}, 'Name'), text(d, 'name', {id: 'slider-name', required: true, maxLength: 40, placeholder: 'Such as Nostalgia or Cost'}),
       h('div', {className: 'row'}, text(d, 'low', {id: 'slider-low', required: true, maxLength: 30, placeholder: 'Low end', 'aria-label': 'Word for the low end'}), text(d, 'high', {id: 'slider-high', required: true, maxLength: 30, placeholder: 'High end', 'aria-label': 'Word for the high end'})),
-      h('label', {className: 'switch'}, h('input', {type: 'checkbox', id: 'slider-both', checked: d.both, onchange: e => d.both = e.target.checked}), 'Neutral in the middle, like hate to love'), h('div', {className: 'row'}, h('button', {}, 'Add slider'), closer(d))),
+      h('label', {className: 'switch'}, h('input', {type: 'checkbox', id: 'slider-both', checked: d.both, onchange: e => { d.both = e.target.checked; render(true); }}), 'Neutral in the middle, like hate to love'), swatches(d, d.both), h('div', {className: 'row'}, h('button', {}, 'Add slider'), closer(d))),
     gone.length > 0 && [h('h4', {}, 'Removed'), h('ul', {className: 'sliders'}, gone.map(slider))],
     h('h3', {}, 'How nodes look'), sliders().length ? [h('p', {className: 'soft'}, 'Ratings can show on the map. Choose which slider sets the colour and which sets the size.'), h('div', {className: 'pair'}, h('div', {}, pick('colour', 'Colour')), h('div', {}, pick('size', 'Size')))]
       : [h('p', {className: 'soft'}, 'Ratings can set the colour and size of nodes. Add a slider above first, then choose it here. A slider for importance could do this:'), h('div', {className: 'pair'}, ['colour', 'size'].map(key => h('div', {}, h('b', {}, key === 'colour' ? 'Colour' : 'Size'), sample({low: 'Barely matters', high: 'Very important'}, key))))],
@@ -397,7 +423,7 @@ function cardBody() {
   const close = btn('×', closeCard, 'quiet x', {'aria-label': 'Close'}), c = card;
   if (c.type === 'node') {
     const n = nodeOf(c.id), all = sliders(), few = phone.matches ? all.slice(0, 1) : all, notes = thoughtsOf(n.id);
-    return [h('div', {className: 'top'}, h('h2', {}, n.name), close), few.map(s => rating(n, s)),
+    return [h('div', {className: 'top'}, h('h2', {}, n.name), close), S.kinds.length > 1 && setKind(n), few.map(s => rating(n, s)),
       notes.slice(-1).map(t => h('p', {className: 'note-line'}, t.text)), area(`node${n.id}`, {id: `node${n.id}`, className: 'short', 'aria-label': 'Your thought', placeholder: notes.length ? 'Another thought' : 'Why? One line is plenty'}), quickLinks(n),
       h('div', {className: 'foot'}, h('a', {href: `#node-${n.id}`}, phone.matches ? 'More about it' : 'Open in Write'), btn('Done', closeCard))];
   }
@@ -405,8 +431,8 @@ function cardBody() {
     h('div', {className: 'foot'}, btn('Delete link', () => remove('link', l.id, 'Delete this link and its thoughts? Both nodes stay.'), 'quiet start'), btn('Done', closeCard))]; }
   const from = nodeOf(c.from), to = nodeOf(c.to);  // a new node, a new link, or both
   const name = !to && h('input', {id: 'card-name', value: c.name || '', required: true, maxLength: 80, autocomplete: 'off', list: from ? 'names' : undefined, placeholder: 'Name', 'aria-label': 'Name', oninput: e => c.name = e.target.value});
-  const kind = !to && S.kinds.length > 1 && h('select', {id: 'card-kind', 'aria-label': 'Kind', onchange: e => c.kind = +e.target.value}, S.kinds.map(k => h('option', {value: k.id}, k.name)));
-  const guess = () => { if (kind) kind.value = c.kind || (from ? kindFor(howOf(c)) : S.kinds[0].id); };
+  const kind = !to && S.kinds.length > 1 && h('div', {});
+  const guess = () => { if (kind) kind.replaceChildren(kindChips(c.kind || (from ? kindFor(howOf(c)) : S.kinds[0].id), id => { c.kind = id; guess(); })); };
   guess();
   return [h('div', {className: 'top'}, h('h2', {}, to ? 'New link' : from ? 'New node, linked' : 'New node'), close), h('form', {onsubmit: async e => {
     e.preventDefault(); const how = from && howOf(c); if (from && !how) return toast('Write how they relate.');
@@ -460,8 +486,8 @@ function render(stay) {
   const left = todo().length, t = $('#todo'); t.textContent = `${left} to fill in`; t.hidden = !left || !!card;
   $('#empty').hidden = S.nodes.length > 0 || !!card;
   $('#tidy').hidden = !S.nodes.some(o => o.x !== null);
-  const colour = sliders().find(s => s.id === S.map?.colour), key = (cls, shape, text) => h('span', {}, mark({tone: {like: 1, dislike: -1, neutral: 0}[cls] ?? null, shape}), text);
-  $('#legend').replaceChildren(...[colour && [key('like', 0, colour.high), key(colour.both ? 'dislike' : 'neutral', 0, colour.low), key('', 0, 'Not rated')], S.kinds.length > 1 && S.kinds.map((k, i) => key('neutral', i % SHAPES.length, k.name))].flat().filter(Boolean));
+  const colour = sliders().find(s => s.id === S.map?.colour), key = (tint, shape, text) => h('span', {}, mark({tint, shape}), text);
+  $('#legend').replaceChildren(...[colour && [key(tintOf(colour, 1), 0, colour.high), key(tintOf(colour, colour.both ? -1 : 0), 0, colour.low), key(null, 0, 'Not rated')], S.kinds.length > 1 && S.kinds.map((k, i) => key('var(--grey)', i % SHAPES.length, k.name))].flat().filter(Boolean));
   rail.hidden = !n || phone.matches;
   swap(side, view === 'write' && !phone.matches ? nodeList() : []);
   swap(panel, PAGES[page](id)); if (!kept) panel.scrollTop = 0;

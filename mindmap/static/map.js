@@ -225,22 +225,18 @@ class MindMap {
     if (l) this.on.link(l.id); else this.on.empty();
   }
 
-  colour(name) {
+  colour(name) { return this.shade(`var(--${name})`); }
+  shade(name) {  // what a CSS colour is in the light or dark page, as the canvas can't follow that by itself
     if (!this.colours) this.colours = {};
     if (!this.colours[name]) {
       const probe = document.createElement('i');
-      probe.style.color = `var(--${name})`; this.canvas.parentNode.append(probe);
+      probe.style.color = name; this.canvas.parentNode.append(probe);
       this.colours[name] = getComputedStyle(probe).color; probe.remove();
     }
     return this.colours[name];
   }
 
-  fill(n) {  // tone runs from -1 to 1, or is null when there is no rating
-    if (n.tone === null) return null;
-    const part = Math.abs(n.tone), [one, two] = ['neutral', n.tone < 0 ? 'dislike' : 'like'].map(c => this.colour(c).match(/[\d.]+/g));
-    const mix = part ? .35 + .65 * part : 0;
-    return `rgb(${[0, 1, 2].map(i => Math.round(one[i] * (1 - mix) + two[i] * mix)).join()})`;
-  }
+  fill(n) { return n.tint && this.shade(n.tint); }  // null when there is no rating
 
   shape(p, grow = 0) { const path = new Path2D(), r = p.r + grow; path.addPath(this.shapes[p.n.shape], new DOMMatrix([r, 0, 0, r, p.x, p.y])); return path; }
 
