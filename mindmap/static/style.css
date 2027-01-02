@@ -83,6 +83,7 @@ button.danger{background:none;color:var(--danger);box-shadow:inset 0 0 0 1px}
 button.second{background:none;color:var(--accent);box-shadow:inset 0 0 0 1px var(--soft)}
 button:disabled{opacity:.5;cursor:default}
 .problem{border-left:4px solid var(--danger);background:var(--hover);padding:10px 14px}
+input[list]::-webkit-calendar-picker-indicator{display:none!important}  /* the browser's arrow; names still appear while typing */
 /* list */
 .nodes a{display:flex;align-items:center;gap:12px;color:inherit;text-decoration:none;border-top:1px solid var(--line);padding:10px 6px;min-height:56px}
 .nodes li:last-child a{border-bottom:1px solid var(--line)}
