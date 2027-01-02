@@ -1,0 +1,26 @@
+{% extends "base.html" %}
+{% block head %}<script src="{{ url_for('static', filename='map.js') }}" defer></script>
+<script src="{{ url_for('static', filename='app.js') }}" defer></script>{% endblock %}
+{% block body %}
+<body>
+<!-- page -->
+<header>
+<h1>Mind map</h1>
+<nav aria-label="Pages">
+<a href="#map" class="only-phone">Map</a><a href="#list">List</a><a href="#talk">Talk</a><a href="#answers">Answers</a><a href="#options">Settings</a>
+</nav>
+</header>
+<div id="both">
+<section id="canvas" aria-label="Map">
+<canvas aria-label="Picture of the map. The List page has the same nodes as text."></canvas>
+<div id="tools"><button type="button" class="tool" id="bigger" aria-label="Zoom in">+</button><button type="button" class="tool" id="smaller" aria-label="Zoom out">−</button><button type="button" class="tool" id="fit">Fit</button></div>
+<div id="legend"><span><i class="like"></i>Like</span><span><i class="neutral"></i>Neutral</span><span><i class="dislike"></i>Dislike</span><span><i class="unrated"></i>Not rated</span><span><i class="neutral square"></i>Reason</span><span><i class="neutral diamond"></i>Opinion</span></div>
+<p id="empty" hidden>Your map starts with one node. Add something you like, or something you can’t stand.</p>
+</section>
+<main id="panel" tabindex="-1"></main>
+</div>
+<p id="toast" role="status" hidden></p>
+<dialog id="sure"><form method="dialog"><p></p><div class="row"><button value="yes" class="danger">Delete</button><button value="no" class="quiet">Keep</button></div></form></dialog>
+<!-- /page -->
+</body>
+{% endblock %}

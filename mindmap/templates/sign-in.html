@@ -1,0 +1,17 @@
+{% extends "base.html" %}
+{% block body %}
+<body class="sign-in">
+<header><h1>Mind map</h1></header>
+<main>
+<form method="post">
+{% if first %}<p>Choose a password for your mind map. Only someone who knows it can open the page, so keep it in Bitwarden.</p>{% endif %}
+{% if problem %}<p class="problem" role="alert">{{ problem }}</p>{% endif %}
+<label for="password">{{ "New password" if first else "Password" }}</label>
+<input id="password" name="password" type="password" required autofocus autocomplete="{{ 'new-password' if first else 'current-password' }}"{% if first %} minlength="10"{% endif %}>
+{% if first %}<label for="again">The same password again</label>
+<input id="again" name="again" type="password" required minlength="10" autocomplete="new-password">{% endif %}
+<button>{{ "Save password" if first else "Sign in" }}</button>
+</form>
+</main>
+</body>
+{% endblock %}

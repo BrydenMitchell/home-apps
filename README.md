@@ -9,6 +9,7 @@ No keys, passwords or real data belong here. Claude on jarvis can read this repo
 | `starter` | What every new app begins as: a small working list with the common look, light and dark modes, and tests |
 | `homepage` | The page at https://home.bmpv.ca. `sites.json` is its list of links |
 | `pc` | The PC switch at https://pc.bmpv.ca: switches the gaming PC between Windows and AI mode. It runs in its own container, not on `apps`, because it has to reach the PC |
+| `mindmap` | The mind map: what Bryden likes and why, behind a password. It gets its own container, because what it holds is private: never open its real data |
 | `server` | `setup.sh` prepares the container. `home-app` installs, updates, undoes, copies and retires apps |
 | `briefs` | The ready-made brief for installing or updating an app |
 
