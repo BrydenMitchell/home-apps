@@ -6,7 +6,7 @@ import json, re, shutil, sys
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-RESERVED = {"home", "bingo", "plex", "proxmox", "nas", "unifi", "vpn", "ai", "models", "approver", "setup", "homepage", "server", "starter", "briefs", "retired"}
+RESERVED = {"home", "bingo", "plex", "proxmox", "nas", "unifi", "vpn", "ai", "models", "approver", "setup", "homepage", "server", "starter", "briefs", "retired", "pc", "mindmap"}
 
 def icon(title, path):
     from PIL import Image, ImageDraw, ImageFont

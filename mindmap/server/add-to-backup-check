@@ -1,0 +1,24 @@
+#!/usr/bin/python3 -I
+"""Adds the mind map's backups to backup-check on Proxmox. Runs there as root, once: add-to-backup-check [FILE]. The old one stays as FILE.before-mindmap."""
+import sys
+from pathlib import Path
+
+file = Path(sys.argv[1] if sys.argv[1:] else "/usr/local/sbin/backup-check")
+text = old = file.read_text()
+for before, after in (
+    ('("host-settings-backup", ["pve-settings"])):', '("host-settings-backup", ["pve-settings"]), ("mindmap-backup", ["mindmap"])):'),
+    ('        else:\n            check("Proxmox\'s own settings to NAS"',
+     '        elif groups == ["mindmap"]:\n'
+     '            v = re.search(r"^GUEST=(\\d+)", open("/usr/local/sbin/mindmap-backup").read(), re.M)[1]\n'
+     '            covered.add(int(v))\n'
+     '            check(f"{name(v)}, the maps only, to NAS", glob.glob(f"{NAS}/encrypted/mindmap-*.age"), spec, True)\n'
+     '        else:\n            check("Proxmox\'s own settings to NAS"'),
+    ('for unit in ("encrypted-backup", "host-settings-backup"):', 'for unit in ("encrypted-backup", "host-settings-backup", "mindmap-backup"):'),
+):
+    if text.count(before) != 1:
+        sys.exit("backup-check isn't as expected, or already knows the mind map. Nothing changed")
+    text = text.replace(before, after)
+compile(text, str(file), "exec")
+file.with_name(file.name + ".before-mindmap").write_text(old)
+file.write_text(text)
+print("Added.")

@@ -6,5 +6,6 @@
   {"group": "Admin", "name": "NAS", "note": "Files and backups", "url": "https://nas.bmpv.ca", "icon": "disk"},
   {"group": "Admin", "name": "UniFi", "note": "Network and Wi-Fi", "url": "https://unifi.bmpv.ca", "icon": "wifi"},
   {"group": "Admin", "name": "Approvals", "note": "Open access for Claude", "url": "https://approver.bmpv.ca", "icon": "lock"},
-  {"group": "Admin", "name": "PC switch", "note": "Windows or AI mode", "url": "https://pc.bmpv.ca", "icon": "power"}
+  {"group": "Admin", "name": "PC switch", "note": "Windows or AI mode", "url": "https://pc.bmpv.ca", "icon": "power"},
+  {"group": "Admin", "name": "Mind map", "note": "Private maps", "url": "https://mindmap.bmpv.ca", "icon": "page"}
 ]

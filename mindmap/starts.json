@@ -1,0 +1,240 @@
+[
+ {
+  "id": "me",
+  "name": "About me",
+  "purpose": "What I like, what I can't stand, and why. For a chatbot that answers the way I would, in my own style.",
+  "kinds": [
+   [
+    "Thing",
+    "Something they like or dislike, such as a hobby, a film, a food or a place"
+   ],
+   [
+    "Reason",
+    "A value or quality that explains a liking and can apply to many things, such as \"I can repair it myself\""
+   ],
+   [
+    "Opinion",
+    "A view they hold"
+   ]
+  ],
+  "sliders": [
+   [
+    "How much I like it",
+    "Hate",
+    "Love",
+    true
+   ],
+   [
+    "Importance",
+    "Barely matters",
+    "Part of who I am",
+    false
+   ],
+   [
+    "Uniqueness",
+    "Anyone would say it",
+    "Very much me",
+    false
+   ]
+  ],
+  "colour": 0,
+  "size": 1,
+  "hows": [
+   "because of",
+   "similar to",
+   "reminds me of",
+   "part of",
+   "leads to",
+   "opposite of"
+  ],
+  "questions": [
+   "A friend asks what you've been into lately. What do you say?",
+   "What's something most people love that you don't get? Why?",
+   "What's something you love that you'd have to defend to other people?",
+   "A friend cancels plans an hour before. What do you text back?",
+   "What makes you trust a product or a brand?",
+   "Cheap and replaceable, or expensive and repairable? Talk me through it.",
+   "Someone recommends a show and you can tell in ten minutes it isn't for you. What gave it away?",
+   "What did you change your mind about, and what changed it?",
+   "Describe a perfect free Saturday, hour by hour.",
+   "What do you notice first when you walk into someone's home?",
+   "What's a hill you'd die on, even though it hardly matters?",
+   "Explain one of your hobbies to someone who thinks it's pointless.",
+   "Somebody asks for advice they won't like. How do you word it?",
+   "What's worth paying far too much for?",
+   "What do you never spend money on, even when you could?",
+   "Which film, book or game would you make everyone try? Make the case.",
+   "What's a popular opinion you think is plain wrong?",
+   "How do you decide between two good options?",
+   "What kind of work makes you lose track of time?",
+   "What's a small thing that ruins an otherwise good experience?",
+   "How do you say no to something you don't want to do?",
+   "Tell me about something you built or fixed that you're proud of.",
+   "What were you obsessed with as a kid? Is any of it left?",
+   "What music do you put on, and when?",
+   "New technology comes out. Do you jump in or wait? Why?",
+   "What makes a conversation good?",
+   "Write the message you'd send to congratulate a close friend on a new job.",
+   "What makes you laugh? Give an example.",
+   "What place would you go back to tomorrow, and what would you do there?",
+   "What do people get wrong about you?",
+   "What's the best gift you ever gave? Why was it right?",
+   "When do you follow the rules, and when do you ignore them?",
+   "What food would you fight for?",
+   "Write a short review of the last thing you bought.",
+   "What do you wish more people cared about?",
+   "You have a free evening and no energy. What happens?",
+   "Someone is wrong in a group chat. What do you do?",
+   "What does \"good enough\" mean to you, and when isn't it?",
+   "Which habit of yours would be hardest to give up?",
+   "What would you do with a year off and enough money?"
+  ]
+ },
+ {
+  "id": "subject",
+  "name": "A subject I know",
+  "purpose": "What I know about a subject, from experience. For a chatbot that answers questions about it and says when it isn't sure.",
+  "kinds": [
+   [
+    "Topic",
+    "A part of the subject that other things belong to"
+   ],
+   [
+    "Fact",
+    "Something that is true, or a tip that works"
+   ],
+   [
+    "Mistake",
+    "Something that goes wrong, or that people get wrong"
+   ],
+   [
+    "Source",
+    "Where something comes from, such as a book, a person or a test"
+   ]
+  ],
+  "sliders": [
+   [
+    "Confidence",
+    "A guess",
+    "Certain",
+    false
+   ],
+   [
+    "Importance",
+    "A detail",
+    "Essential",
+    false
+   ]
+  ],
+  "colour": 0,
+  "size": 1,
+  "hows": [
+   "part of",
+   "leads to",
+   "prevents",
+   "depends on",
+   "example of",
+   "comes from",
+   "contradicts"
+  ],
+  "questions": [
+   "What does a beginner need to know first?",
+   "What do most people get wrong?",
+   "Explain it to a friend in five sentences.",
+   "What did you learn the hard way?",
+   "Which rule do you break on purpose, and when?",
+   "What would you buy first, and what never?",
+   "How do you tell that it's going well?",
+   "What do you do when it goes wrong?",
+   "Which advice is repeated everywhere but isn't true?",
+   "What question do people always ask you, and what do you answer?",
+   "Where do you look when you don't know?",
+   "What changed your mind about this?"
+  ]
+ },
+ {
+  "id": "project",
+  "name": "A project or decision",
+  "purpose": "Ideas, goals and worries about a project or decision, and how they affect each other. For a chatbot that helps to think it through.",
+  "kinds": [
+   [
+    "Idea",
+    "An option or something that could be done"
+   ],
+   [
+    "Goal",
+    "Something to reach"
+   ],
+   [
+    "Worry",
+    "A risk, a limit or an open question"
+   ],
+   [
+    "Fact",
+    "Something known that matters here"
+   ]
+  ],
+  "sliders": [
+   [
+    "For or against",
+    "Against",
+    "For",
+    true
+   ],
+   [
+    "Priority",
+    "Can wait",
+    "Do first",
+    false
+   ],
+   [
+    "Effort",
+    "Easy",
+    "Huge",
+    false
+   ]
+  ],
+  "colour": 0,
+  "size": 1,
+  "hows": [
+   "supports",
+   "gets in the way of",
+   "depends on",
+   "alternative to",
+   "leads to",
+   "part of"
+  ],
+  "questions": [
+   "What does done look like?",
+   "What happens if you do nothing?",
+   "What can't change, whatever you choose?",
+   "Which choice would be hard to undo?",
+   "What are you most worried about?",
+   "What is the smallest useful first step?",
+   "Who else does this affect, and what would they say?",
+   "What would make you stop?",
+   "Which option would you regret not trying?",
+   "What do you still need to find out?"
+  ]
+ },
+ {
+  "id": "blank",
+  "name": "Blank",
+  "purpose": "",
+  "kinds": [
+   [
+    "Note",
+    ""
+   ]
+  ],
+  "sliders": [],
+  "colour": null,
+  "size": null,
+  "hows": [
+   "related to",
+   "part of",
+   "leads to"
+  ],
+  "questions": []
+ }
+]

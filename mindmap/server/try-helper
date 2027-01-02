@@ -1,0 +1,28 @@
+#!/usr/bin/python3
+"""Asks the AI helper one question about a made-up map, and prints what it suggests. It never opens the real maps.
+Run inside the container: runuser -u mindmap -- /usr/local/sbin/try-helper [MODEL]"""
+import os
+import sys
+import time
+
+os.environ.setdefault("AI_URL", "http://10.1.20.228:9292/v1")
+os.environ.setdefault("AI_KEY_FILE", "/etc/mindmap/ai.key")
+if sys.argv[1:]:
+    os.environ["AI_MODELS"] = sys.argv[1]
+sys.dont_write_bytecode = True
+sys.path.insert(0, os.environ.get("APP", "/opt/mindmap"))
+import helper
+
+kinds = [{"id": 1, "name": "Thing", "about": "Something you can have or do"}, {"id": 2, "name": "Reason", "about": "Why it matters"}]
+made_up = {"map": {"name": "Garden", "purpose": "To choose what to grow next year.", "hows": ["because of", "similar to"]}, "kinds": kinds,
+           "sliders": [], "links": [], "thoughts": [],
+           "nodes": [{"id": 1, "name": "Tomatoes", "kind": 1, "about": "", "ratings": {}, "changed": 0}]}
+began = time.monotonic()
+job = helper.start(made_up, 1, [{"who": "you", "text": "I grow tomatoes because the ones in the shop taste of nothing, and because the kids like picking them."}])
+while (out := helper.result(job))["state"] == "working":
+    time.sleep(0.5)
+if out["state"] != "done":
+    sys.exit("FAILED: " + out["error"])
+print(f'OK: {out["model"]} answered in {time.monotonic() - began:.0f} seconds')
+print("Question:", out["question"])
+print("Nodes:", [n["name"] for n in out["nodes"]], "\nLinks:", [f'{l["from"]} {l["how"]} {l["to"]}' for l in out["links"]])
