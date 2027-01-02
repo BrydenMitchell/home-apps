@@ -191,3 +191,5 @@ label>input{font-weight:400;margin-top:6px}
 .colours{margin-top:16px}.colours fieldset{margin:0 0 12px}.colours .track{margin:4px 0 16px}
 .swatches{display:flex;flex-wrap:wrap;gap:8px}button.swatch{width:40px;height:40px;min-height:0;padding:0;border-radius:50%;border:3px solid var(--bg);box-shadow:0 0 0 1px var(--line)}button.swatch[aria-pressed=true]{box-shadow:0 0 0 3px var(--accent)}
 button.kind{display:inline-flex;align-items:center;gap:7px}.kind .mark{width:16px;height:16px}#card .kinds{margin-top:10px}
+#card .linked .written{min-height:40px;border-top:1px solid var(--line);border-radius:0;margin:0;width:100%;padding:8px 0}#card .linked{margin:0}
+.relations .written>span{display:block}.relations b{color:var(--accent)}#card .relations{margin-top:10px}
