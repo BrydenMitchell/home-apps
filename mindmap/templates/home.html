@@ -5,19 +5,24 @@
 <body>
 <!-- page -->
 <header>
-<h1>Mind map</h1>
-<nav aria-label="Pages">
-<a href="#map" class="only-phone">Map</a><a href="#list">List</a><a href="#talk">Talk</a><a href="#answers">Answers</a><a href="#options">Settings</a>
-</nav>
+<h1><a id="which" href="#maps">Mind map</a></h1>
+<nav id="views" aria-label="Views" class="only-wide"><a href="#map">Map</a><a href="#list">Write</a></nav>
+<form id="bar"><input id="find" aria-label="Add something, or find it" placeholder="Add something, or find it" maxlength="80" autocomplete="off" enterkeyhint="go" list="names"><button>Add</button></form>
+<nav id="pages" aria-label="Pages"><a href="#talk" class="only-wide">Talk</a><a href="#answers" class="only-wide">Answers</a><a href="#setup" class="only-wide">Set-up</a><a href="#options" class="only-wide">Settings</a><a href="#map" class="only-phone">Map</a><a href="#list" class="only-phone">List</a><a href="#menu" class="only-phone">Menu</a></nav>
 </header>
+<datalist id="names"></datalist>
 <div id="both">
 <section id="canvas" aria-label="Map">
-<canvas aria-label="Picture of the map. The List page has the same nodes as text."></canvas>
-<div id="tools"><button type="button" class="tool" id="bigger" aria-label="Zoom in">+</button><button type="button" class="tool" id="smaller" aria-label="Zoom out">−</button><button type="button" class="tool" id="fit">Fit</button></div>
-<div id="legend"><span><i class="like"></i>Like</span><span><i class="neutral"></i>Neutral</span><span><i class="dislike"></i>Dislike</span><span><i class="unrated"></i>Not rated</span><span><i class="neutral square"></i>Reason</span><span><i class="neutral diamond"></i>Opinion</span></div>
-<p id="empty" hidden>Your map starts with one node. Add something you like, or something you can’t stand.</p>
+<canvas aria-label="Picture of the map. Write has the same nodes as text."></canvas>
+<a id="todo" href="#fill" class="only-phone" hidden></a>
+<div id="tools"><button type="button" class="tool" id="bigger" aria-label="Zoom in">+</button><button type="button" class="tool" id="smaller" aria-label="Zoom out">−</button><button type="button" class="tool" id="fit">Fit</button><button type="button" class="tool" id="tidy">Tidy</button></div>
+<div id="legend"></div>
+<p id="empty" hidden><span class="only-wide">Double-click anywhere to add your first node, or use the bar at the top.</span><span class="only-phone">Add your first node with the bar below.</span></p>
+<div id="card" role="dialog" aria-label="Node" hidden></div>
 </section>
+<aside id="side" aria-label="All nodes"></aside>
 <main id="panel" tabindex="-1"></main>
+<aside id="rail" aria-label="Details"></aside>
 </div>
 <p id="toast" role="status" hidden></p>
 <dialog id="sure"><form method="dialog"><p></p><div class="row"><button value="yes" class="danger">Delete</button><button value="no" class="quiet">Keep</button></div></form></dialog>

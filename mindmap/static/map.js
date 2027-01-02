@@ -1,8 +1,11 @@
 // Draws the map on a canvas: a small physics model spreads the nodes, and links pull them together.
 'use strict';
+// One shape for each kind, in order, drawn around 0,0 with a radius of 1. The lists use them too
+const SHAPES = ['M1 0A1 1 0 1 1-1 0A1 1 0 1 1 1 0Z', 'M-.7-.9H.7Q.9-.9.9-.7V.7Q.9.9.7.9H-.7Q-.9.9-.9.7V-.7Q-.9-.9-.7-.9Z', 'M0-1.18L1.18 0 0 1.18-1.18 0Z', 'M0-1.15L1.1.85H-1.1Z', 'M1.05 0L.53.92H-.53L-1.05 0-.53-.92H.53Z', 'M0 1.15L1.1-.85H-1.1Z'];
 class MindMap {
-  constructor(canvas, open) {
-    this.canvas = canvas; this.open = open; this.c = canvas.getContext('2d');
+  // on holds what to do: open(id), link(id), empty(), add(x, y), join(from, to or null, x, y), place(id, x, y), moved()
+  constructor(canvas, on) {
+    this.canvas = canvas; this.on = on; this.shapes = SHAPES.map(s => new Path2D(s)); this.c = canvas.getContext('2d');
     this.points = new Map(); this.links = []; this.selected = null;
     this.view = {x: 0, y: 0, k: 1}; this.heat = 0; this.fitted = false;
     this.fingers = new Map();
@@ -11,6 +14,8 @@ class MindMap {
     canvas.addEventListener('pointerdown', e => this.down(e));
     canvas.addEventListener('pointermove', e => this.move(e));
     for (const end of ['pointerup', 'pointercancel']) canvas.addEventListener(end, e => this.up(e));
+    canvas.addEventListener('pointerleave', () => { if (this.hover && !this.fingers.size) { this.hover = null; this.draw(); } });
+    canvas.addEventListener('dblclick', e => { if (!this.at(e) && !this.lineAt(e)) this.on.add(...this.inside(e)); });
     canvas.addEventListener('wheel', e => { e.preventDefault(); this.zoom(Math.exp(-e.deltaY * (e.ctrlKey ? .01 : .0015)), e.offsetX, e.offsetY); }, {passive: false});
   }
 
@@ -22,11 +27,14 @@ class MindMap {
       if (!p) {
         // A new node starts beside one it is linked to. The start depends only on its number, so the map looks the same each time
         const l = links.find(l => (l.a === n.id && old.has(l.b)) || (l.b === n.id && old.has(l.a)));
-        const near = l && old.get(l.a === n.id ? l.b : l.a), turn = n.id * 2.4, far = near ? 70 : 34 * Math.sqrt(n.id + 1);
-        p = {x: (near ? near.x : 0) + Math.cos(turn) * far, y: (near ? near.y : 0) + Math.sin(turn) * far, vx: 0, vy: 0};
+        const near = l && old.get(l.a === n.id ? l.b : l.a), turn = n.id * 2.4, v = this.view, seen = old.size && this.w;
+        // Otherwise in the middle of what is on the screen, or on a spiral when the map opens
+        const from = near || (seen ? {x: (this.w / 2 - v.x) / v.k, y: (this.h / 2 - v.y) / v.k} : {x: 0, y: 0}), far = near || seen ? 70 : 34 * Math.sqrt(fresh.size + 1);
+        p = {x: from.x + Math.cos(turn) * far, y: from.y + Math.sin(turn) * far, vx: 0, vy: 0};
         added = true;
       }
-      p.n = n; p.r = 9 + 3.2 * (n.size || 1.5); p.degree = 0;
+      if (n.x !== null && p !== this.held) { p.x = n.x; p.y = n.y; }
+      p.fixed = n.x !== null; p.n = n; p.r = 9 + 3.2 * (n.size || 1.5); p.degree = 0;
       fresh.set(n.id, p);
     }
     this.points = fresh;
@@ -37,7 +45,10 @@ class MindMap {
     this.run();
   }
 
-  select(id) { this.selected = id; this.show(id); this.draw(); }
+  select(id) { if (id === this.selected) return; this.selected = id; this.show(id); this.draw(); }
+  inside(e) { const v = this.view; return [(e.offsetX - v.x) / v.k, (e.offsetY - v.y) / v.k]; }
+  outside(id) { const p = this.points.get(id), v = this.view; return p && {x: p.x * v.k + v.x, y: p.y * v.k + v.y, r: p.r * v.k}; }
+  dot(p) { return {x: p.x + p.r * 1.2 + 9 / this.view.k, y: p.y}; }  // drag from here to make a link
 
   step() {
     // Fills the shape of the screen: wider on a computer, taller on a phone
@@ -56,7 +67,7 @@ class MindMap {
     }
     for (const p of ps) {
       p.vx -= p.x * .009 * h / wide; p.vy -= p.y * .009 * h * wide;
-      if (p !== this.held) { p.x += Math.max(-30, Math.min(30, p.vx)); p.y += Math.max(-30, Math.min(30, p.vy)); }
+      if (p !== this.held && !p.fixed && p.n.id !== this.selected) { p.x += Math.max(-30, Math.min(30, p.vx)); p.y += Math.max(-30, Math.min(30, p.vy)); }
       p.vx *= .72; p.vy *= .72;
     }
     this.heat *= .985;
@@ -89,7 +100,8 @@ class MindMap {
 
   fit() {
     const ps = [...this.points.values()];
-    if (!ps.length || !this.w) return;
+    if (!this.w) return;
+    if (!ps.length) { this.view = {x: this.w / 2, y: this.h / 2, k: 1}; return; }
     const x0 = Math.min(...ps.map(p => p.x - p.r)) - 45, x1 = Math.max(...ps.map(p => p.x + p.r)) + 45;
     const y0 = Math.min(...ps.map(p => p.y - p.r)) - 15, y1 = Math.max(...ps.map(p => p.y + p.r)) + 30;
     const foot = 40, k = Math.min(this.w / (x1 - x0), (this.h - foot) / (y1 - y0), 1.5);
@@ -101,7 +113,8 @@ class MindMap {
     const p = this.points.get(id), v = this.view;
     if (!p || !this.w) return;
     const x = p.x * v.k + v.x, y = p.y * v.k + v.y;
-    if (x < 50 || y < 50 || x > this.w - 70 || y > this.h - 70) { v.x += this.w / 2 - x; v.y += this.h / 2 - y; }
+    const h = this.h - (this.covered || 0);  // the sheet on a phone covers the bottom
+    if (x < 50 || y < 50 || x > this.w - 70 || y > h - 60) { v.x += this.w / 2 - x; v.y += h / 2 - y; }
   }
 
   zoom(by, x = this.w / 2, y = this.h / 2) {
@@ -117,16 +130,38 @@ class MindMap {
     return near * v.k < (e.pointerType === 'mouse' ? 4 : 14) ? best : null;
   }
 
+  lineAt(e) {
+    const [x, y] = this.inside(e); let best = null, near = (e.pointerType === 'mouse' ? 6 : 14) / this.view.k;
+    for (const {l, a, b} of this.links) {
+      const dx = b.x - a.x, dy = b.y - a.y, t = Math.max(0, Math.min(1, ((x - a.x) * dx + (y - a.y) * dy) / (dx * dx + dy * dy || 1))), d = Math.hypot(a.x + t * dx - x, a.y + t * dy - y);
+      if (d < near) { near = d; best = l; }
+    }
+    return best;
+  }
+
+  onDot(e) {
+    if (e.pointerType === 'touch') return null;
+    const [x, y] = this.inside(e);
+    for (const p of [this.hover, this.points.get(this.selected)]) if (p) { const d = this.dot(p); if (Math.hypot(d.x - x, d.y - y) * this.view.k < 11) return p; }
+    return null;
+  }
+
   down(e) {
+    if (e.button) return;
     this.canvas.setPointerCapture(e.pointerId);
     this.fingers.set(e.pointerId, {x: e.offsetX, y: e.offsetY});
-    if (this.fingers.size === 1) { this.held = this.at(e); this.start = {x: e.offsetX, y: e.offsetY}; this.moved = false; }
-    else { this.held = null; this.moved = true; }
+    if (this.fingers.size === 1) { this.from = this.onDot(e); this.held = this.from ? null : this.at(e); this.start = {x: e.offsetX, y: e.offsetY}; this.moved = false; }
+    else { this.held = this.from = null; this.moved = true; }
   }
 
   move(e) {
     const f = this.fingers.get(e.pointerId);
-    if (!f) { this.canvas.classList.toggle('over', !!this.at(e)); return; }
+    if (!f) {
+      const over = this.onDot(e) || this.at(e);
+      this.canvas.classList.toggle('over', !!over || !!this.lineAt(e));
+      if (over !== this.hover) { this.hover = over; this.draw(); }
+      return;
+    }
     const others = [...this.fingers.entries()].filter(([id]) => id !== e.pointerId);
     if (others.length) {
       const o = others[0][1], was = Math.hypot(f.x - o.x, f.y - o.y), is = Math.hypot(e.offsetX - o.x, e.offsetY - o.y);
@@ -135,8 +170,9 @@ class MindMap {
     } else {
       if (!this.moved && Math.hypot(e.offsetX - this.start.x, e.offsetY - this.start.y) < 6) return;
       this.moved = true;
-      if (this.held) {
-        this.held.x = (e.offsetX - this.view.x) / this.view.k; this.held.y = (e.offsetY - this.view.y) / this.view.k;
+      if (this.from) { [this.toX, this.toY] = this.inside(e); this.hover = this.at(e); }
+      else if (this.held) {
+        [this.held.x, this.held.y] = this.inside(e);
         this.heat = Math.max(this.heat, .25); this.run();
       } else { this.view.x += e.offsetX - f.x; this.view.y += e.offsetY - f.y; }
       this.draw();
@@ -145,9 +181,15 @@ class MindMap {
   }
 
   up(e) {
-    if (!this.fingers.delete(e.pointerId)) return;
-    const p = this.held;
-    if (!this.fingers.size) { this.held = null; if (p && !this.moved && e.type === 'pointerup') this.open(p.n.id); }
+    if (!this.fingers.delete(e.pointerId) || this.fingers.size) return;
+    const p = this.held, from = this.from, done = e.type === 'pointerup';
+    this.held = this.from = null;
+    if (from) { this.draw(); if (done && this.moved) { const to = this.at(e); if (to !== from) this.on.join(from.n.id, to && to.n.id, ...this.inside(e)); } return; }
+    if (this.moved) { if (p) { p.fixed = true; this.on.place(p.n.id, p.x, p.y); } return; }
+    if (!done) return;
+    if (p) return this.on.open(p.n.id);
+    const l = this.lineAt(e);
+    if (l) this.on.link(l.id); else this.on.empty();
   }
 
   colour(name) {
@@ -160,20 +202,14 @@ class MindMap {
     return this.colours[name];
   }
 
-  fill(n) {
-    if (n.likes === null || n.likes === undefined) return null;
-    const part = Math.abs(n.likes) / 5, one = this.colour('neutral').match(/[\d.]+/g), two = this.colour(n.likes < 0 ? 'dislike' : 'like').match(/[\d.]+/g);
+  fill(n) {  // tone runs from -1 to 1, or is null when there is no rating
+    if (n.tone === null) return null;
+    const part = Math.abs(n.tone), [one, two] = ['neutral', n.tone < 0 ? 'dislike' : 'like'].map(c => this.colour(c).match(/[\d.]+/g));
     const mix = part ? .35 + .65 * part : 0;
     return `rgb(${[0, 1, 2].map(i => Math.round(one[i] * (1 - mix) + two[i] * mix)).join()})`;
   }
 
-  shape(p, grow = 0) {
-    const c = this.c, r = p.r + grow;
-    c.beginPath();
-    if (p.n.kind === 'reason') c.roundRect(p.x - r * .9, p.y - r * .9, r * 1.8, r * 1.8, 5);
-    else if (p.n.kind === 'opinion') { c.moveTo(p.x, p.y - r * 1.15); c.lineTo(p.x + r * 1.15, p.y); c.lineTo(p.x, p.y + r * 1.15); c.lineTo(p.x - r * 1.15, p.y); c.closePath(); }
-    else c.arc(p.x, p.y, r, 0, 7);
-  }
+  shape(p, grow = 0) { const path = new Path2D(), r = p.r + grow; path.addPath(this.shapes[p.n.shape], new DOMMatrix([r, 0, 0, r, p.x, p.y])); return path; }
 
   draw() {
     if (!this.w) return;
@@ -189,21 +225,28 @@ class MindMap {
     }
     for (const p of this.points.values()) {
       c.globalAlpha = 1; const fill = this.fill(p.n);
-      this.shape(p, 2); c.fillStyle = this.colour('bg'); c.fill();
+      c.fillStyle = this.colour('bg'); c.fill(this.shape(p, 2));
       c.globalAlpha = chosen && !close.has(p) ? .4 : 1;
-      this.shape(p);
-      if (fill) { c.fillStyle = fill; c.fill(); } else { c.strokeStyle = this.colour('neutral'); c.lineWidth = 2; c.stroke(); }
-      if (p === chosen) { this.shape(p, 5); c.strokeStyle = this.colour('accent'); c.lineWidth = 3; c.stroke(); }
+      if (fill) { c.fillStyle = fill; c.fill(this.shape(p)); } else { c.strokeStyle = this.colour('neutral'); c.lineWidth = 2; c.stroke(this.shape(p)); }
+      if (p === chosen) { c.strokeStyle = this.colour('accent'); c.lineWidth = 3; c.stroke(this.shape(p, 5)); }
+      if (!this.from && !this.held && (p === this.hover || p === chosen) && matchMedia('(hover: hover)').matches) {
+        const d = this.dot(p); c.globalAlpha = 1; c.beginPath(); c.arc(d.x, d.y, 6.5 / v.k, 0, 7); c.fillStyle = this.colour('accent'); c.fill(); c.strokeStyle = this.colour('bg'); c.lineWidth = 2 / v.k; c.stroke();
+      }
+    }
+    if (this.from && this.moved) {
+      const d = this.dot(this.from); c.globalAlpha = 1; c.strokeStyle = this.colour('accent'); c.lineWidth = 3 / v.k; c.setLineDash([7 / v.k, 6 / v.k]);
+      c.beginPath(); c.moveTo(d.x, d.y); c.lineTo(this.toX, this.toY); c.stroke(); c.setLineDash([]);
     }
     // Names, the most important first. One that would cover another is left out until you zoom in
     c.setTransform(this.d, 0, 0, this.d, 0, 0);
     c.textAlign = 'center'; c.textBaseline = 'top'; c.lineJoin = 'round';
     const taken = [], order = [...this.points.values()].sort((a, b) => (b === chosen) - (a === chosen) || close.has(b) - close.has(a) || (b.n.size || 0) - (a.n.size || 0) || b.degree - a.degree);
     for (const p of order) {
-      const x = p.x * v.k + v.x, y = (p.y + p.r * (p.n.kind === 'opinion' ? 1.15 : 1)) * v.k + v.y + 5;
+      let x = p.x * v.k + v.x; const y = (p.y + p.r * (p.n.shape > 1 ? 1.15 : 1)) * v.k + v.y + 5;
       if (x < -100 || y < -30 || x > this.w + 100 || y > this.h + 30) continue;
       c.font = `${p === chosen ? 700 : 500} 14px Schibsted, system-ui, sans-serif`;
       const name = p.n.name.length > 28 ? p.n.name.slice(0, 27) + '…' : p.n.name, half = c.measureText(name).width / 2 + 3;
+      if (x > 0 && x < this.w && half * 2 < this.w) x = Math.max(half, Math.min(this.w - half, x));  // the whole name stays in sight
       if (taken.some(t => x - half < t[1] && x + half > t[0] && y < t[3] && y + 17 > t[2])) continue;
       taken.push([x - half, x + half, y, y + 17]);
       c.globalAlpha = chosen && !close.has(p) ? .5 : 1;
@@ -211,5 +254,6 @@ class MindMap {
       c.fillStyle = this.colour('ink'); c.fillText(name, x, y);
     }
     c.globalAlpha = 1;
+    this.on.moved();
   }
 }

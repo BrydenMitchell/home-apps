@@ -1,4 +1,4 @@
-"""Mind map: what Bryden likes and why, as nodes, links and thoughts. Only Bryden uses it, behind a password.
+"""Mind map: maps about any subject, made of nodes, links and thoughts. Only Bryden uses it, behind a password.
 What is saved here is private. Claude works on this app with made-up data and never opens the real app.db."""
 import json
 import os
@@ -22,19 +22,29 @@ DATA = Path(os.environ.get("APP_DATA", Path(__file__).parent / "data"))
 MIGRATIONS = [
     """
     CREATE TABLE setting (name TEXT PRIMARY KEY, value TEXT NOT NULL);
-    CREATE TABLE node (
-        id INTEGER PRIMARY KEY, name TEXT NOT NULL, kind TEXT NOT NULL DEFAULT 'thing', about TEXT NOT NULL DEFAULT '',
-        likes INTEGER CHECK (likes BETWEEN -5 AND 5),
-        private INTEGER NOT NULL DEFAULT 0, changed REAL NOT NULL);
-    CREATE UNIQUE INDEX node_name ON node (name COLLATE NOCASE);
+    CREATE TABLE map (
+        id INTEGER PRIMARY KEY, name TEXT NOT NULL, purpose TEXT NOT NULL DEFAULT '',
+        hows TEXT NOT NULL DEFAULT '[]', questions TEXT NOT NULL DEFAULT '[]',
+        colour INTEGER REFERENCES slider ON DELETE SET NULL, size INTEGER REFERENCES slider ON DELETE SET NULL, changed REAL NOT NULL);
+    CREATE UNIQUE INDEX map_name ON map (name COLLATE NOCASE);
+    CREATE TABLE kind (
+        id INTEGER PRIMARY KEY, map INTEGER NOT NULL REFERENCES map ON DELETE CASCADE,
+        name TEXT NOT NULL, about TEXT NOT NULL DEFAULT '', changed REAL NOT NULL);
+    CREATE UNIQUE INDEX kind_name ON kind (map, name COLLATE NOCASE);
     CREATE TABLE slider (
-        id INTEGER PRIMARY KEY, name TEXT NOT NULL, low TEXT NOT NULL, high TEXT NOT NULL,
+        id INTEGER PRIMARY KEY, map INTEGER NOT NULL REFERENCES map ON DELETE CASCADE,
+        name TEXT NOT NULL, low TEXT NOT NULL, high TEXT NOT NULL, both INTEGER NOT NULL DEFAULT 0,
         hidden INTEGER NOT NULL DEFAULT 0, changed REAL NOT NULL);
-    CREATE UNIQUE INDEX slider_name ON slider (name COLLATE NOCASE);
+    CREATE UNIQUE INDEX slider_name ON slider (map, name COLLATE NOCASE);
+    CREATE TABLE node (
+        id INTEGER PRIMARY KEY, map INTEGER NOT NULL REFERENCES map ON DELETE CASCADE, kind INTEGER NOT NULL REFERENCES kind,
+        name TEXT NOT NULL, about TEXT NOT NULL DEFAULT '', x REAL, y REAL,
+        private INTEGER NOT NULL DEFAULT 0, changed REAL NOT NULL);
+    CREATE UNIQUE INDEX node_name ON node (map, name COLLATE NOCASE);
+    CREATE INDEX node_kind ON node (kind);
     CREATE TABLE rating (
         node INTEGER NOT NULL REFERENCES node ON DELETE CASCADE, slider INTEGER NOT NULL REFERENCES slider ON DELETE CASCADE,
-        value INTEGER NOT NULL CHECK (value BETWEEN 1 AND 5), PRIMARY KEY (node, slider)) WITHOUT ROWID;
-    INSERT INTO slider VALUES (1, 'Importance', 'Barely matters', 'Part of who I am', 0, 0), (2, 'Uniqueness', 'Anyone would say it', 'Very much me', 0, 0);
+        value INTEGER NOT NULL CHECK (value BETWEEN -5 AND 5), PRIMARY KEY (node, slider)) WITHOUT ROWID;
     CREATE TABLE link (
         id INTEGER PRIMARY KEY, a INTEGER NOT NULL REFERENCES node ON DELETE CASCADE,
         b INTEGER NOT NULL REFERENCES node ON DELETE CASCADE, how TEXT NOT NULL,
@@ -46,16 +56,16 @@ MIGRATIONS = [
     CREATE INDEX thought_node ON thought (node);
     CREATE INDEX thought_link ON thought (link);
     CREATE TABLE answer (
-        id INTEGER PRIMARY KEY, question TEXT NOT NULL, text TEXT NOT NULL,
+        id INTEGER PRIMARY KEY, map INTEGER NOT NULL REFERENCES map ON DELETE CASCADE, question TEXT NOT NULL, text TEXT NOT NULL,
         private INTEGER NOT NULL DEFAULT 0, changed REAL NOT NULL)
     """,
 ]
-KINDS = ("thing", "reason", "opinion")
-# What a request may set: text fields with their longest length, and numbers with their range
-TEXTS = {"node": {"name": 80, "about": 2000}, "link": {"how": 40}, "thought": {"text": 4000}, "answer": {"question": 500, "text": 8000},
-         "slider": {"name": 40, "low": 30, "high": 30}}
-MOST_SLIDERS = 20
-MAY_BE_EMPTY = {"about"}
+# What a request may set: text fields with their longest length, and lists with their longest item and most items
+TEXTS = {"map": {"name": 60, "purpose": 1000}, "kind": {"name": 30, "about": 300}, "slider": {"name": 40, "low": 30, "high": 30},
+         "node": {"name": 80, "about": 2000}, "link": {"how": 40}, "thought": {"text": 4000}, "answer": {"question": 500, "text": 8000}}
+LISTS = {"hows": (40, 30), "questions": (500, 200)}
+MAY_BE_EMPTY = {"about", "purpose"}
+MOST = {"kind": 6, "slider": 20}  # for each map. There are six shapes to draw kinds with
 TRIES, WAIT = 5, 60  # wrong passwords in a row, then seconds to wait
 
 app = Flask(__name__)
@@ -217,8 +227,14 @@ def say(error):
 
 @app.errorhandler(sqlite3.IntegrityError)
 def clash(error):
-    return wrong("That link is already there." if "link.a" in str(error) else "There is already a slider with that name. Look under the removed ones too."
-                 if "slider" in str(error) else "There is already a node with that name.", 409)
+    about = str(error)
+    if "FOREIGN KEY" in about:
+        return wrong("Some nodes are still of this kind. Give them another kind first.", 409)
+    for sign, message in (("link.", "That link is already there."), ("slider", "There is already a slider with that name. Look under the removed ones too."),
+                          ("kind", "There is already a kind with that name."), ("map_name", "There is already a map with that name."), ("map.name", "There is already a map with that name.")):
+        if sign in about:
+            return wrong(message, 409)
+    return wrong("There is already a node with that name.", 409)
 
 
 def body():
@@ -228,28 +244,16 @@ def body():
     return given
 
 
-def in_range(value, low):
-    if value is not None and (type(value) is not int or not low <= value <= 5):
-        raise Wrong("That rating isn't possible.")
-    return value
+def row(table, number, on=None):
+    """A row that must be there, and on this map if one is given."""
+    found = type(number) is int and db().execute(f"SELECT * FROM {table} WHERE id = ?", (number,)).fetchone()
+    if not found or (on is not None and found["map"] != on):
+        raise Wrong(f"That {table} isn't there any more.")
+    return found
 
 
-def rate(node, ratings):
-    """Saves {slider number: 1 to 5, or null to clear}. Returns whether there was anything to save."""
-    if not isinstance(ratings, dict):
-        raise Wrong("That rating isn't possible.")
-    for slider, value in ratings.items():
-        if not slider.isdecimal() or not db().execute("SELECT 1 FROM slider WHERE id = ?", (int(slider),)).fetchone():
-            raise Wrong("That slider isn't there any more.")
-        if in_range(value, 1) is None:
-            db().execute("DELETE FROM rating WHERE node = ? AND slider = ?", (node, int(slider)))
-        else:
-            db().execute("INSERT OR REPLACE INTO rating VALUES (?, ?, ?)", (node, int(slider), value))
-    return bool(ratings)
-
-
-def check(table, given, new):
-    """The fields of a request that may be saved in this table, checked."""
+def check(table, given, new, on=None):
+    """The fields of a request that may be saved in this table, checked. on is the map it belongs to."""
     out = {}
     for field, longest in TEXTS[table].items():
         if field in given or (new and field not in MAY_BE_EMPTY):
@@ -260,19 +264,49 @@ def check(table, given, new):
             if len(value) > longest:
                 raise Wrong(f"That's too long. {longest} characters is the most.")
             out[field] = " ".join(value.split()) if field in ("name", "how", "low", "high") else value
+    if table == "map":
+        for field, (longest, most) in LISTS.items():
+            if field in given:
+                items = given[field]
+                if not isinstance(items, list) or not all(isinstance(i, str) for i in items):
+                    raise Wrong("That list can't be saved.")
+                items = list(dict.fromkeys(" ".join(i.split()) for i in items if i.strip()))
+                if len(items) > most or any(len(i) > longest for i in items):
+                    raise Wrong(f"{most} lines of {longest} characters is the most.")
+                out[field] = json.dumps(items, ensure_ascii=False)
+        for field in {"colour", "size"} & given.keys():
+            out[field] = given[field] if given[field] is None else row("slider", given[field], on)["id"]
     if table == "node":
-        if "likes" in given:
-            out["likes"] = in_range(given["likes"], -5)
         if "kind" in given:
-            if given["kind"] not in KINDS:
-                raise Wrong("That kind doesn't exist.")
-            out["kind"] = given["kind"]
+            out["kind"] = row("kind", given["kind"], on)["id"]
+        if {"x", "y"} & given.keys():
+            place = [given.get("x"), given.get("y")]
+            if place != [None, None] and not all(type(p) in (int, float) and abs(p) < 1e5 for p in place):
+                raise Wrong("That place isn't possible.")
+            out["x"], out["y"] = place
     if table == "slider":
         if "hidden" in given:
             out["hidden"] = int(bool(given["hidden"]))
-    elif "private" in given:
+        if new:  # not later: the ratings already given would no longer fit
+            out["both"] = int(bool(given.get("both")))
+    elif table in ("node", "link", "thought", "answer") and "private" in given:
         out["private"] = int(bool(given["private"]))
     return out
+
+
+def rate(node, ratings):
+    """Saves {slider number: rating, or null to clear}. Returns whether there was anything to save."""
+    if not isinstance(ratings, dict):
+        raise Wrong("That rating isn't possible.")
+    for number, value in ratings.items():
+        slider = row("slider", int(number) if number.isdecimal() else None, node["map"])
+        if value is None:
+            db().execute("DELETE FROM rating WHERE node = ? AND slider = ?", (node["id"], slider["id"]))
+        elif type(value) is int and (-5 if slider["both"] else 1) <= value <= 5:
+            db().execute("INSERT OR REPLACE INTO rating VALUES (?, ?, ?)", (node["id"], slider["id"], value))
+        else:
+            raise Wrong("That rating isn't possible.")
+    return bool(ratings)
 
 
 def insert(table, values):
@@ -281,81 +315,145 @@ def insert(table, values):
     return db().execute(f"INSERT INTO {table} ({names}) VALUES ({', '.join('?' * len(values))})", tuple(values.values())).lastrowid
 
 
-def find_or_add(end):
+def add_node(given, on):
+    values = check("node", given, True, on) | {"map": on}
+    if "kind" not in values:
+        values["kind"] = db().execute("SELECT MIN(id) FROM kind WHERE map = ?", (on,)).fetchone()[0]
+    number = insert("node", values)
+    if "ratings" in given:
+        rate(row("node", number), given["ratings"])
+    return number
+
+
+def find_or_add(end, on):
     """One end of a new link: the number of a node, or a name, which is added if it is new."""
     if type(end) is int:
-        if not db().execute("SELECT 1 FROM node WHERE id = ?", (end,)).fetchone():
-            raise Wrong("That node isn't there any more.")
-        return end
+        return row("node", end, on)["id"]
     given = end if isinstance(end, dict) else {"name": end}
-    values = check("node", given, True)
-    row = db().execute("SELECT id FROM node WHERE name = ? COLLATE NOCASE", (values["name"],)).fetchone()
-    return row[0] if row else insert("node", values)
+    name = check("node", given, True, on)["name"]
+    there = db().execute("SELECT id FROM node WHERE map = ? AND name = ? COLLATE NOCASE", (on, name)).fetchone()
+    return there[0] if there else add_node(given, on)
 
 
-def everything():
-    rows = {t: [dict(r) for r in db().execute(f"SELECT * FROM {t} ORDER BY id")] for t in ("node", "link", "thought", "answer", "slider")}
-    for row in (r for t in rows.values() for r in t):
-        for field in {"private", "hidden"} & row.keys():
-            row[field] = bool(row[field])
+def whole(number):
+    """Everything on one map."""
+    the_map = dict(row("map", number))
+    for field in LISTS:
+        the_map[field] = json.loads(the_map[field])
+    get = lambda query: [dict(r) for r in db().execute(query, (number,))]
+    nodes = "SELECT id FROM node WHERE map = ?1"
+    out = {"map": the_map, **{t + "s": get(f"SELECT * FROM {t} WHERE map = ?1 ORDER BY id") for t in ("kind", "slider", "node", "answer")},
+           "links": get(f"SELECT * FROM link WHERE a IN ({nodes}) ORDER BY id"),
+           "thoughts": get(f"SELECT * FROM thought WHERE node IN ({nodes}) OR link IN (SELECT id FROM link WHERE a IN ({nodes})) ORDER BY id")}
+    for r in (r for rows in out.values() if isinstance(rows, list) for r in rows):
+        for field in {"private", "hidden", "both"} & r.keys():
+            r[field] = bool(r[field])
     ratings = {}
-    for r in db().execute("SELECT * FROM rating"):
+    for r in get(f"SELECT * FROM rating WHERE node IN ({nodes})"):
         ratings.setdefault(r["node"], {})[str(r["slider"])] = r["value"]
-    for row in rows["node"]:
-        row["ratings"] = ratings.get(row["id"], {})
-    return {"sliders": rows["slider"], "nodes": rows["node"], "links": rows["link"], "thoughts": rows["thought"], "answers": rows["answer"]}
+    for r in out["nodes"]:
+        r["ratings"] = ratings.get(r["id"], {})
+    return out
 
 
-@app.get("/api/map")
-def get_map():
-    return jsonify(everything() | {"questions": QUESTIONS, "helper": helper.ready()})
+@app.get("/api/maps")
+def maps():
+    return jsonify(maps=[dict(r) for r in db().execute(
+        "SELECT id, name, purpose, (SELECT COUNT(*) FROM node WHERE map = map.id) AS nodes FROM map ORDER BY id")],
+        starts=[{"id": s["id"], "name": s["name"], "purpose": s["purpose"], "kinds": [k[0] for k in s["kinds"]], "sliders": [x[0] for x in s["sliders"]]} for s in STARTS],
+        helper=helper.ready())
+
+
+@app.get("/api/map/<int:number>")
+def get_map(number):
+    return jsonify(whole(number))
 
 
 @app.get("/api/export")
 def export():
-    return Response(json.dumps(everything(), ensure_ascii=False, indent=1), mimetype="application/json",
-                    headers={"Content-Disposition": f"attachment; filename=mind-map-{time.strftime('%Y-%m-%d')}.json"})
+    numbers = [r[0] for r in db().execute("SELECT id FROM map ORDER BY id")]
+    return Response(json.dumps({"maps": [whole(n) for n in numbers]}, ensure_ascii=False, indent=1), mimetype="application/json",
+                    headers={"Content-Disposition": f"attachment; filename=mind-maps-{time.strftime('%Y-%m-%d')}.json"})
 
 
-@app.post("/api/<any(node, link, thought, answer, slider):table>")
-def add(table):
+@app.post("/api/map")
+def add_map():
     given = body()
+    start = next((s for s in STARTS if s["id"] == given.get("start")), None)
+    if not start:
+        raise Wrong("That starting point doesn't exist.")
+    lists = {f: json.dumps(start[f], ensure_ascii=False) for f in LISTS}
     with db():
-        values = check(table, given, True)
-        if table == "link":
-            values |= {"a": find_or_add(given.get("a")), "b": find_or_add(given.get("b"))}
-            if values["a"] == values["b"]:
-                raise Wrong("A node can't be linked to itself.")
-        if table == "thought":
-            place = [p for p in ("node", "link") if type(given.get(p)) is int]
-            if len(place) != 1 or not db().execute(f"SELECT 1 FROM {place[0]} WHERE id = ?", (given[place[0]],)).fetchone():
-                raise Wrong("That node or link isn't there any more.")
-            values[place[0]] = given[place[0]]
-        if table == "slider" and db().execute("SELECT COUNT(*) FROM slider").fetchone()[0] >= MOST_SLIDERS:
-            raise Wrong(f"{MOST_SLIDERS} sliders is the most. Delete one for good first.")
-        number = insert(table, values)
-    return jsonify(id=number, **({"a": values["a"], "b": values["b"]} if table == "link" else {})), 201
+        number = insert("map", {"purpose": start["purpose"]} | check("map", {k: given[k] for k in ("name", "purpose") if k in given}, True) | lists)
+        for name, about in start["kinds"]:
+            insert("kind", {"map": number, "name": name, "about": about})
+        made = [insert("slider", {"map": number, "name": n, "low": low, "high": high, "both": int(both)}) for n, low, high, both in start["sliders"]]
+        for field in ("colour", "size"):
+            if start[field] is not None:
+                db().execute(f"UPDATE map SET {field} = ? WHERE id = ?", (made[start[field]], number))
+    return jsonify(id=number), 201
 
 
-@app.patch("/api/<any(node, link, thought, answer, slider):table>/<int:number>")
-def change(table, number):
-    given = body()
-    values = check(table, given, False) | {"changed": time.time()}
+@app.post("/api/map/<int:number>/tidy")
+def tidy(number):
+    """Lets the app place every node again, also the ones that were put somewhere by hand."""
     with db():
-        fields = ", ".join(f"{name} = ?" for name in values)
-        if not db().execute(f"UPDATE {table} SET {fields} WHERE id = ?", (*values.values(), number)).rowcount:
-            return wrong("That isn't there any more.", 404)
-        rated = table == "node" and "ratings" in given and rate(number, given["ratings"])
-        if len(values) == 1 and not rated:
-            raise Wrong("Nothing was changed.")
+        db().execute("UPDATE node SET x = NULL, y = NULL WHERE map = ?", (row("map", number)["id"],))
     return jsonify(ok=True)
 
 
-@app.delete("/api/<any(node, link, thought, answer, slider):table>/<int:number>")
+@app.post("/api/<any(node, link, thought, answer, slider, kind):table>")
+def add(table):
+    given, more = body(), {}
+    with db():
+        if table == "node":
+            number = add_node(given, row("map", given.get("map"))["id"])
+        elif table == "link":
+            values, ends = check(table, given, True), [given.get("a"), given.get("b")]
+            known = next((e for e in ends if type(e) is int), None)
+            on = row("map", given.get("map"))["id"] if known is None else row("node", known)["map"]
+            more = dict(zip("ab", (find_or_add(e, on) for e in ends)))
+            if more["a"] == more["b"]:
+                raise Wrong("A node can't be linked to itself.")
+            number = insert(table, values | more)
+        elif table == "thought":
+            places = [p for p in ("node", "link") if given.get(p) is not None]
+            if len(places) != 1:
+                raise Wrong("A thought belongs to one node or one link.")
+            number = insert(table, check(table, given, True) | {places[0]: row(places[0], given[places[0]])["id"]})
+        else:
+            on = row("map", given.get("map"))["id"]
+            if table in MOST and db().execute(f"SELECT COUNT(*) FROM {table} WHERE map = ?", (on,)).fetchone()[0] >= MOST[table]:
+                raise Wrong(f"{MOST[table]} {table}s is the most for one map.")
+            number = insert(table, check(table, given, True) | {"map": on})
+    return jsonify(id=number, **more), 201
+
+
+@app.patch("/api/<any(map, node, link, thought, answer, slider, kind):table>/<int:number>")
+def change(table, number):
+    given = body()
+    with db():
+        old = row(table, number)
+        values = check(table, given, False, {"map": number, "node": old["map"] if table == "node" else None}.get(table))
+        rated = table == "node" and "ratings" in given and rate(old, given["ratings"])
+        if not values and not rated:
+            raise Wrong("Nothing was changed.")
+        if set(values) - {"x", "y"} or rated:  # moving a node on the map isn't news
+            values["changed"] = time.time()
+        fields = ", ".join(f"{name} = ?" for name in values)
+        db().execute(f"UPDATE {table} SET {fields} WHERE id = ?", (*values.values(), number))
+    return jsonify(ok=True)
+
+
+@app.delete("/api/<any(map, node, link, thought, answer, slider, kind):table>/<int:number>")
 def remove(table, number):
     with db():
-        if not db().execute(f"DELETE FROM {table} WHERE id = ?", (number,)).rowcount:
-            return wrong("That isn't there any more.", 404)
+        old = row(table, number)
+        if table == "kind" and db().execute("SELECT COUNT(*) FROM kind WHERE map = ?", (old["map"],)).fetchone()[0] == 1:
+            raise Wrong("A map needs at least one kind.")
+        if table == "map":  # its nodes first, as they hold on to its kinds
+            db().execute("DELETE FROM node WHERE map = ?", (number,))
+        db().execute(f"DELETE FROM {table} WHERE id = ?", (number,))
     return jsonify(ok=True)
 
 
@@ -368,10 +466,9 @@ def talk():
     if not isinstance(turns, list) or not all(
             isinstance(t, dict) and t.get("who") in ("you", "helper") and isinstance(t.get("text"), str) for t in turns):
         raise Wrong("Nothing was sent.")
-    about = given.get("node")
-    now = everything()
-    if about is not None and not any(n["id"] == about for n in now["nodes"]):
-        raise Wrong("That node isn't there any more.")
+    now, about = whole(row("map", given.get("map"))["id"]), given.get("node")
+    if about is not None:
+        row("node", about, now["map"]["id"])
     job = helper.start(now, about, [{"who": t["who"], "text": t["text"][:4000]} for t in turns[-8:]])
     if not job:
         return wrong("The helper is still busy with the last question.", 409)
@@ -395,7 +492,7 @@ def home():
     return render_template("home.html")
 
 
-QUESTIONS = json.loads((Path(__file__).parent / "questions.json").read_text())
+STARTS = json.loads((Path(__file__).parent / "starts.json").read_text())
 prepare()
 
 if __name__ == "__main__":
