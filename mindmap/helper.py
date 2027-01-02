@@ -64,10 +64,11 @@ def describe(now, about):
         lines.append(f'They are talking about "{focus["name"]}" ({focus["kind"]}).')
         if focus["about"]:
             lines.append("What it is: " + focus["about"][:500])
-        for field, low, high in (("likes", "-5 is hate", "5 is love"), ("importance", "1 barely matters", "5 is central to them"),
-                                 ("uniqueness", "1 is common", "5 is very much their own")):
-            if focus[field] is not None:
-                lines.append(f"{field.capitalize()}: {focus[field]} ({low}, {high})")
+        if focus["likes"] is not None:
+            lines.append(f'Likes it: {focus["likes"]} (-5 is hate, 5 is love)')
+        for s in now["sliders"]:
+            if not s["hidden"] and str(s["id"]) in focus["ratings"]:
+                lines.append(f'{s["name"]}: {focus["ratings"][str(s["id"])]} (1 is "{s["low"]}", 5 is "{s["high"]}")')
         lines += [f'Their thought: {t["text"][:400]}' for t in now["thoughts"] if t["node"] == about][-8:]
         for link in [l for l in now["links"] if about in (l["a"], l["b"])][:20]:
             why = " / ".join(t["text"][:200] for t in now["thoughts"] if t["link"] == link["id"])

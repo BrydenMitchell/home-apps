@@ -24,10 +24,17 @@ MIGRATIONS = [
     CREATE TABLE setting (name TEXT PRIMARY KEY, value TEXT NOT NULL);
     CREATE TABLE node (
         id INTEGER PRIMARY KEY, name TEXT NOT NULL, kind TEXT NOT NULL DEFAULT 'thing', about TEXT NOT NULL DEFAULT '',
-        likes INTEGER CHECK (likes BETWEEN -5 AND 5), importance INTEGER CHECK (importance BETWEEN 1 AND 5),
-        uniqueness INTEGER CHECK (uniqueness BETWEEN 1 AND 5),
+        likes INTEGER CHECK (likes BETWEEN -5 AND 5),
         private INTEGER NOT NULL DEFAULT 0, changed REAL NOT NULL);
     CREATE UNIQUE INDEX node_name ON node (name COLLATE NOCASE);
+    CREATE TABLE slider (
+        id INTEGER PRIMARY KEY, name TEXT NOT NULL, low TEXT NOT NULL, high TEXT NOT NULL,
+        hidden INTEGER NOT NULL DEFAULT 0, changed REAL NOT NULL);
+    CREATE UNIQUE INDEX slider_name ON slider (name COLLATE NOCASE);
+    CREATE TABLE rating (
+        node INTEGER NOT NULL REFERENCES node ON DELETE CASCADE, slider INTEGER NOT NULL REFERENCES slider ON DELETE CASCADE,
+        value INTEGER NOT NULL CHECK (value BETWEEN 1 AND 5), PRIMARY KEY (node, slider)) WITHOUT ROWID;
+    INSERT INTO slider VALUES (1, 'Importance', 'Barely matters', 'Part of who I am', 0, 0), (2, 'Uniqueness', 'Anyone would say it', 'Very much me', 0, 0);
     CREATE TABLE link (
         id INTEGER PRIMARY KEY, a INTEGER NOT NULL REFERENCES node ON DELETE CASCADE,
         b INTEGER NOT NULL REFERENCES node ON DELETE CASCADE, how TEXT NOT NULL,
@@ -45,8 +52,9 @@ MIGRATIONS = [
 ]
 KINDS = ("thing", "reason", "opinion")
 # What a request may set: text fields with their longest length, and numbers with their range
-TEXTS = {"node": {"name": 80, "about": 2000}, "link": {"how": 40}, "thought": {"text": 4000}, "answer": {"question": 500, "text": 8000}}
-NUMBERS = {"likes": (-5, 5), "importance": (1, 5), "uniqueness": (1, 5)}
+TEXTS = {"node": {"name": 80, "about": 2000}, "link": {"how": 40}, "thought": {"text": 4000}, "answer": {"question": 500, "text": 8000},
+         "slider": {"name": 40, "low": 30, "high": 30}}
+MOST_SLIDERS = 20
 MAY_BE_EMPTY = {"about"}
 TRIES, WAIT = 5, 60  # wrong passwords in a row, then seconds to wait
 
@@ -209,7 +217,8 @@ def say(error):
 
 @app.errorhandler(sqlite3.IntegrityError)
 def clash(error):
-    return wrong("That link is already there." if "link.a" in str(error) else "There is already a node with that name.", 409)
+    return wrong("That link is already there." if "link.a" in str(error) else "There is already a slider with that name. Look under the removed ones too."
+                 if "slider" in str(error) else "There is already a node with that name.", 409)
 
 
 def body():
@@ -217,6 +226,26 @@ def body():
     if not isinstance(given, dict):
         raise Wrong("Nothing was sent.")
     return given
+
+
+def in_range(value, low):
+    if value is not None and (type(value) is not int or not low <= value <= 5):
+        raise Wrong("That rating isn't possible.")
+    return value
+
+
+def rate(node, ratings):
+    """Saves {slider number: 1 to 5, or null to clear}. Returns whether there was anything to save."""
+    if not isinstance(ratings, dict):
+        raise Wrong("That rating isn't possible.")
+    for slider, value in ratings.items():
+        if not slider.isdecimal() or not db().execute("SELECT 1 FROM slider WHERE id = ?", (int(slider),)).fetchone():
+            raise Wrong("That slider isn't there any more.")
+        if in_range(value, 1) is None:
+            db().execute("DELETE FROM rating WHERE node = ? AND slider = ?", (node, int(slider)))
+        else:
+            db().execute("INSERT OR REPLACE INTO rating VALUES (?, ?, ?)", (node, int(slider), value))
+    return bool(ratings)
 
 
 def check(table, given, new):
@@ -230,19 +259,18 @@ def check(table, given, new):
             value = value.strip()
             if len(value) > longest:
                 raise Wrong(f"That's too long. {longest} characters is the most.")
-            out[field] = " ".join(value.split()) if field in ("name", "how") else value
+            out[field] = " ".join(value.split()) if field in ("name", "how", "low", "high") else value
     if table == "node":
-        for field, (low, high) in NUMBERS.items():
-            if field in given:
-                value = given[field]
-                if value is not None and (type(value) is not int or not low <= value <= high):
-                    raise Wrong("That rating isn't possible.")
-                out[field] = value
+        if "likes" in given:
+            out["likes"] = in_range(given["likes"], -5)
         if "kind" in given:
             if given["kind"] not in KINDS:
                 raise Wrong("That kind doesn't exist.")
             out["kind"] = given["kind"]
-    if "private" in given:
+    if table == "slider":
+        if "hidden" in given:
+            out["hidden"] = int(bool(given["hidden"]))
+    elif "private" in given:
         out["private"] = int(bool(given["private"]))
     return out
 
@@ -266,10 +294,16 @@ def find_or_add(end):
 
 
 def everything():
-    rows = {t: [dict(r) for r in db().execute(f"SELECT * FROM {t} ORDER BY id")] for t in ("node", "link", "thought", "answer")}
+    rows = {t: [dict(r) for r in db().execute(f"SELECT * FROM {t} ORDER BY id")] for t in ("node", "link", "thought", "answer", "slider")}
     for row in (r for t in rows.values() for r in t):
-        row["private"] = bool(row["private"])
-    return {"nodes": rows["node"], "links": rows["link"], "thoughts": rows["thought"], "answers": rows["answer"]}
+        for field in {"private", "hidden"} & row.keys():
+            row[field] = bool(row[field])
+    ratings = {}
+    for r in db().execute("SELECT * FROM rating"):
+        ratings.setdefault(r["node"], {})[str(r["slider"])] = r["value"]
+    for row in rows["node"]:
+        row["ratings"] = ratings.get(row["id"], {})
+    return {"sliders": rows["slider"], "nodes": rows["node"], "links": rows["link"], "thoughts": rows["thought"], "answers": rows["answer"]}
 
 
 @app.get("/api/map")
@@ -283,7 +317,7 @@ def export():
                     headers={"Content-Disposition": f"attachment; filename=mind-map-{time.strftime('%Y-%m-%d')}.json"})
 
 
-@app.post("/api/<any(node, link, thought, answer):table>")
+@app.post("/api/<any(node, link, thought, answer, slider):table>")
 def add(table):
     given = body()
     with db():
@@ -297,24 +331,27 @@ def add(table):
             if len(place) != 1 or not db().execute(f"SELECT 1 FROM {place[0]} WHERE id = ?", (given[place[0]],)).fetchone():
                 raise Wrong("That node or link isn't there any more.")
             values[place[0]] = given[place[0]]
+        if table == "slider" and db().execute("SELECT COUNT(*) FROM slider").fetchone()[0] >= MOST_SLIDERS:
+            raise Wrong(f"{MOST_SLIDERS} sliders is the most. Delete one for good first.")
         number = insert(table, values)
     return jsonify(id=number, **({"a": values["a"], "b": values["b"]} if table == "link" else {})), 201
 
 
-@app.patch("/api/<any(node, link, thought, answer):table>/<int:number>")
+@app.patch("/api/<any(node, link, thought, answer, slider):table>/<int:number>")
 def change(table, number):
-    values = check(table, body(), False)
-    if not values:
-        raise Wrong("Nothing was changed.")
-    values["changed"] = time.time()
+    given = body()
+    values = check(table, given, False) | {"changed": time.time()}
     with db():
         fields = ", ".join(f"{name} = ?" for name in values)
         if not db().execute(f"UPDATE {table} SET {fields} WHERE id = ?", (*values.values(), number)).rowcount:
             return wrong("That isn't there any more.", 404)
+        rated = table == "node" and "ratings" in given and rate(number, given["ratings"])
+        if len(values) == 1 and not rated:
+            raise Wrong("Nothing was changed.")
     return jsonify(ok=True)
 
 
-@app.delete("/api/<any(node, link, thought, answer):table>/<int:number>")
+@app.delete("/api/<any(node, link, thought, answer, slider):table>/<int:number>")
 def remove(table, number):
     with db():
         if not db().execute(f"DELETE FROM {table} WHERE id = ?", (number,)).rowcount:

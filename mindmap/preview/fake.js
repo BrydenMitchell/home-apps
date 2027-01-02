@@ -1,10 +1,10 @@
 // Stands in for the server in the preview: made-up data, kept only until the page is closed.
 'use strict';
 (() => {
-  const D = {nodes: [], links: [], thoughts: [], answers: []}, T = {node: 'nodes', link: 'links', thought: 'thoughts', answer: 'answers'};
-  let next = 1, now = Date.now() / 1000 - 1e5, job;
+  const D = {nodes: [], links: [], thoughts: [], answers: [], sliders: [{id: 1, name: 'Importance', low: 'Barely matters', high: 'Part of who I am', hidden: false}, {id: 2, name: 'Uniqueness', low: 'Anyone would say it', high: 'Very much me', hidden: false}, {id: 3, name: 'Nostalgia', low: 'None', high: 'Takes me right back', hidden: false}]}, T = {slider: 'sliders', node: 'nodes', link: 'links', thought: 'thoughts', answer: 'answers'};
+  let next = 10, now = Date.now() / 1000 - 1e5, job;
   const put = (t, row) => { row = {id: next++, private: false, changed: now += 9, ...row}; D[T[t]].push(row); return row; };
-  const node = (name, likes, importance, uniqueness, kind = 'thing', ...thoughts) => { const n = put('node', {name, likes, importance, uniqueness, kind, about: ''}); thoughts.forEach(text => put('thought', {node: n.id, link: null, text})); return n.id; };
+  const node = (name, likes, importance, uniqueness, kind = 'thing', ...thoughts) => { const n = put('node', {name, likes, kind, about: '', ratings: {...importance && {1: importance}, ...uniqueness && {2: uniqueness}}}); thoughts.forEach(text => put('thought', {node: n.id, link: null, text})); return n.id; };
   const link = (a, how, b, why) => { const l = put('link', {a, b, how}); if (why) put('thought', {node: null, link: l.id, text: why}); };
   const wood = node('Woodworking', 5, 5, 3, 'thing', 'The only hobby where I forget to check my phone.', 'I’d rather make one ugly stool than buy a perfect one.');
   const fix = node('I can repair it myself', 4, 5, 4, 'reason', 'If I can’t open it, I don’t really own it.');
@@ -29,7 +29,7 @@
 
   const fail = text => { throw new Error(text); };
   const named = name => D.nodes.find(n => n.name.toLowerCase() === name.toLowerCase());
-  const end = e => { if (typeof e === 'number') return e; const g = typeof e === 'string' ? {name: e} : e; return (named(g.name) || put('node', {name: g.name, kind: g.kind || 'thing', likes: null, importance: null, uniqueness: null, about: ''})).id; };
+  const end = e => { if (typeof e === 'number') return e; const g = typeof e === 'string' ? {name: e} : e; return (named(g.name) || put('node', {name: g.name, kind: g.kind || 'thing', likes: null, ratings: {}, about: ''})).id; };
   function pretend({node, turns}) {
     const n = D.nodes.find(x => x.id === node), said = turns.at(-1)?.who === 'you' ? turns.at(-1).text : '', out = {state: 'done', nodes: [], links: []};
     const why = said.match(/\b(?:because|since)\b\s+(?:of\s+)?([^.,;!?\n]{3,60})/i);
@@ -57,6 +57,8 @@
     }
     if (table === 'node' && data.name && named(data.name) && named(data.name).id !== +id) fail('There is already a node with that name.');
     now = Date.now() / 1000;
+    if (table === 'slider' && data.name && D.sliders.some(s => s.name.toLowerCase() === data.name.toLowerCase() && s.id !== +id)) fail('There is already a slider with that name.');
+    if (method === 'PATCH' && data.ratings) { const r = list.find(r => r.id === +id).ratings; for (const [k, v] of Object.entries(data.ratings)) if (v === null) delete r[k]; else r[k] = v; return {}; }
     if (method === 'PATCH') { Object.assign(list.find(r => r.id === +id), data, {changed: now}); return {}; }
     if (table === 'node') return {id: end(data)};
     if (table === 'link') {
@@ -65,7 +67,7 @@
       if (D.links.some(l => l.a === a && l.b === b && l.how === data.how)) fail('That link is already there.');
       return put('link', {a, b, how: data.how});
     }
-    return put(table, table === 'thought' ? {node: null, link: null, ...data} : data);
+    return put(table, table === 'slider' ? {hidden: false, ...data} : table === 'thought' ? {node: null, link: null, ...data} : data);
   };
   document.addEventListener('click', e => { if (e.target.closest('a[download], form[action="/sign-out"] button')) { e.preventDefault(); toast('This works only in the real app.'); } });
   new MutationObserver(() => { map.colours = null; map.draw(); }).observe(document.documentElement, {attributes: true, attributeFilter: ['data-theme']});

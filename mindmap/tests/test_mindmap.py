@@ -46,7 +46,7 @@ def test_nothing_without_the_password(module, page):
     assert stranger.get("/").status_code == 302
     for rule in module.app.url_map.iter_rules():
         if rule.rule.startswith("/api/"):
-            path = rule.rule.replace("<int:number>", "1").replace("<job>", "x").replace("<any(node, link, thought, answer):table>", "node")
+            path = rule.rule.replace("<int:number>", "1").replace("<job>", "x").replace("<any(node, link, thought, answer, slider):table>", "node")
             for method in rule.methods - {"HEAD", "OPTIONS"}:
                 assert stranger.open(path, method=method, json={}).status_code == 401, (method, path)
     # Once there is a password, a stranger can't choose a new one
@@ -81,13 +81,35 @@ def test_other_websites_cannot_change_anything(page):
 
 def test_nodes(page):
     n = add(page, "node", name="  Hand   planes ")
-    assert page.patch(f"/api/node/{n}", json={"likes": -5, "importance": 5, "uniqueness": None, "private": True}).status_code == 200
+    assert page.patch(f"/api/node/{n}", json={"likes": -5, "ratings": {"1": 5}, "private": True}).status_code == 200
     node = page.get("/api/map").json["nodes"][0]
-    assert (node["name"], node["likes"], node["importance"], node["uniqueness"], node["private"]) == ("Hand planes", -5, 5, None, True)
-    for bad in ({"likes": 6}, {"likes": True}, {"likes": 1.5}, {"importance": 0}, {"kind": "x"}, {"name": " "}, {"name": "x" * 81}, {"changed": 1}, {}):
+    assert (node["name"], node["likes"], node["ratings"], node["private"]) == ("Hand planes", -5, {"1": 5}, True)
+    for bad in ({"likes": 6}, {"likes": True}, {"likes": 1.5}, {"ratings": {"1": 0}}, {"ratings": {"1": True}}, {"ratings": {"9": 1}}, {"ratings": {"x": 1}}, {"ratings": []}, {"ratings": {}}, {"kind": "x"}, {"name": " "}, {"name": "x" * 81}, {"changed": 1}, {}):
         assert page.patch(f"/api/node/{n}", json=bad).status_code == 400, bad
     assert page.post("/api/node", json={"name": "hand PLANES"}).status_code == 409
     assert page.patch("/api/node/99", json={"likes": 1}).status_code == 404
+
+
+def test_own_sliders(page):
+    n = add(page, "node", name="Pottery")
+    s = add(page, "slider", name="Nostalgia", low="None", high="Lots")
+    assert page.patch(f"/api/node/{n}", json={"ratings": {str(s): 4, "1": 2}}).status_code == 200
+    # Removing hides it and keeps the ratings; only deleting drops them
+    assert page.patch(f"/api/slider/{s}", json={"hidden": True}).status_code == 200
+    now = page.get("/api/map").json
+    assert now["sliders"][-1]["hidden"] and now["nodes"][0]["ratings"] == {str(s): 4, "1": 2}
+    assert page.post("/api/slider", json={"name": "nostalgia", "low": "a", "high": "b"}).status_code == 409
+    assert page.post("/api/slider", json={"name": "x", "low": "", "high": "b"}).status_code == 400
+    assert page.patch(f"/api/node/{n}", json={"ratings": {"1": None}}).status_code == 200
+    # One wrong rating saves none of them
+    assert page.patch(f"/api/node/{n}", json={"likes": 3, "ratings": {"1": 1, "99": 1}}).status_code == 400
+    node = page.get("/api/map").json["nodes"][0]
+    assert node["ratings"] == {str(s): 4} and node["likes"] is None
+    page.delete(f"/api/slider/{s}")
+    assert page.get("/api/map").json["nodes"][0]["ratings"] == {}
+    for i in range(18):
+        add(page, "slider", name=f"s{i}", low="a", high="b")
+    assert page.post("/api/slider", json={"name": "one more", "low": "a", "high": "b"}).status_code == 400
 
 
 def test_links_and_thoughts(page):

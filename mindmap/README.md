@@ -1,6 +1,6 @@
 # Mind map
 
-Where Bryden keeps likes, dislikes and the reasons for them, as the source for a chatbot that answers as Bryden would. Nodes (things, reasons, opinions) have ratings and thoughts, links say how two nodes relate and can have thoughts too, and example answers show opinions and writing style.
+Where Bryden keeps likes, dislikes and the reasons for them, as the source for a chatbot that answers as Bryden would. Nodes (things, reasons, opinions) have ratings on sliders Bryden chooses, and thoughts, links say how two nodes relate and can have thoughts too, and example answers show opinions and writing style.
 
 **Private:** Claude never opens the real `app.db`, its copies or backups, or anything the helper is sent or answers. Work on this app uses made-up data only. Put this rule in every brief that touches it.
 

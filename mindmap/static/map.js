@@ -26,7 +26,7 @@ class MindMap {
         p = {x: (near ? near.x : 0) + Math.cos(turn) * far, y: (near ? near.y : 0) + Math.sin(turn) * far, vx: 0, vy: 0};
         added = true;
       }
-      p.n = n; p.r = 9 + 3.2 * (n.importance || 1.5); p.degree = 0;
+      p.n = n; p.r = 9 + 3.2 * (n.size || 1.5); p.degree = 0;
       fresh.set(n.id, p);
     }
     this.points = fresh;
@@ -198,7 +198,7 @@ class MindMap {
     // Names, the most important first. One that would cover another is left out until you zoom in
     c.setTransform(this.d, 0, 0, this.d, 0, 0);
     c.textAlign = 'center'; c.textBaseline = 'top'; c.lineJoin = 'round';
-    const taken = [], order = [...this.points.values()].sort((a, b) => (b === chosen) - (a === chosen) || close.has(b) - close.has(a) || (b.n.importance || 0) - (a.n.importance || 0) || b.degree - a.degree);
+    const taken = [], order = [...this.points.values()].sort((a, b) => (b === chosen) - (a === chosen) || close.has(b) - close.has(a) || (b.n.size || 0) - (a.n.size || 0) || b.degree - a.degree);
     for (const p of order) {
       const x = p.x * v.k + v.x, y = (p.y + p.r * (p.n.kind === 'opinion' ? 1.15 : 1)) * v.k + v.y + 5;
       if (x < -100 || y < -30 || x > this.w + 100 || y > this.h + 30) continue;
