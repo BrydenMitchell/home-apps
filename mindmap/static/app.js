@@ -174,13 +174,16 @@ function thinkForm(place, id, label, hint, shown = true) {
 }
 // Chips to choose how two nodes relate. d.how is the choice, or 'own' with the words in d.own
 const meaning = how => how === 'own' ? 'Anything short that reads well between the two names, such as “got me into”' : (S.words.find(w => same(w.split(': ')[0], how)) || '').split(': ').slice(1).join(': ');
-function howChips(d, onpick) {
-  const means = h('p', {className: 'soft small means', 'aria-live': 'polite'}, meaning(d.how));
+// The meaning with the two names in it, so that a link the wrong way round stands out
+const explain = (how, one, two) => meaning(how).replace(/\bthe (first|second)\b/gi, (all, which) => (which.toLowerCase() === 'first' ? one : two) || all);
+function howChips(d, onpick, ends = () => []) {
+  const means = h('p', {className: 'soft small means', 'aria-live': 'polite'}), say = () => { means.textContent = explain(d.how, ...ends()); };
+  say();
   const own = h('input', {id: 'own', value: d.own || '', maxLength: 40, placeholder: 'In your own words', 'aria-label': 'How they relate, in your own words', hidden: d.how !== 'own', oninput: e => d.own = e.target.value});
-  return [h('div', {className: 'chips', role: 'group', 'aria-label': 'How they relate'}, [...S.map.hows, 'own'].map(w => btn(w === 'own' ? 'own words…' : w, e => {
-    d.how = w; means.textContent = meaning(w); onpick?.(); own.hidden = w !== 'own'; if (w === 'own') own.focus();
+  const out = [h('div', {className: 'chips', role: 'group', 'aria-label': 'How they relate'}, [...S.map.hows, 'own'].map(w => btn(w === 'own' ? 'own words…' : w, e => {
+    d.how = w; say(); onpick?.(); own.hidden = w !== 'own'; if (w === 'own') own.focus();
     for (const b of e.target.parentNode.children) b.setAttribute('aria-pressed', String(b === e.target));
-  }, 'chip', {'aria-pressed': String(d.how === w)}))), means, own];
+  }, 'chip', {'aria-pressed': String(d.how === w)}))), means, own]; out.say = say; return out;
 }
 const howOf = d => (d.how === 'own' ? d.own || '' : d.how).trim();
 // A new node at the end of a link gets the kind that this link word usually leads to
@@ -193,8 +196,8 @@ function kindFor(how, turned) {
 function linkForm(n) {
   const key = `new${n.id}`, d = drafts[key] = drafts[key] || {how: S.map.hows[0] || 'own', own: '', to: '', why: '', turned: false};
   if (!d.open) return btn('Add a link', () => { d.open = true; render(true); $('#to')?.focus(); }, 'quiet start');
-  const to = h('input', {id: 'to', value: d.to, maxLength: 80, list: 'names', autocomplete: 'off', placeholder: 'Another node, or a new one', 'aria-label': 'The other node', oninput: e => d.to = e.target.value});
-  const parts = [h('b', {}, n.name), howChips(d), to]; if (d.turned) parts.reverse();
+  const to = h('input', {id: 'to', value: d.to, maxLength: 80, list: 'names', autocomplete: 'off', placeholder: 'Another node, or a new one', 'aria-label': 'The other node', oninput: e => { d.to = e.target.value; chips.say(); }});
+  const chips = howChips(d, null, () => d.turned ? [d.to.trim(), n.name] : [n.name, d.to.trim()]), parts = [h('b', {}, n.name), chips, to]; if (d.turned) parts.reverse();
   return h('form', {className: 'box', onsubmit: e => {
     e.preventDefault(); const how = howOf(d), name = d.to.trim();
     if (!name || !how) return toast(name ? 'Write how they relate.' : 'Choose the other node.');
@@ -207,6 +210,7 @@ function linkForm(n) {
   }}, parts, h('textarea', {id: 'why', value: d.why, maxLength: 4000, placeholder: 'Why? (optional)', 'aria-label': 'Why are they connected?', oninput: e => d.why = e.target.value}),
   h('div', {className: 'row'}, h('button', {}, 'Add link'), btn('Swap the two', () => { d.turned = !d.turned; render(true); }, 'quiet'), btn('Close', () => { d.open = false; render(true); }, 'quiet')));
 }
+const sentence = (l, at) => at === l.b ? `${nodeOf(l.a).name} ${l.how} this` : `This ${l.how} ${nodeOf(l.b).name}`;
 const says = (l, at) => { const end = id => id === at ? h('b', {}, nodeOf(id).name) : h('a', {href: `#node-${id}`}, nodeOf(id).name); return h('p', {}, at === l.a ? [l.how[0].toUpperCase() + l.how.slice(1) + ' ', end(l.b)] : at === l.b ? [end(l.a), ` ${l.how} this`] : [end(l.a), ` ${l.how} `, end(l.b)], l.private && h('span', {className: 'tag'}, ' · private')); };
 const linkInside = l => [thoughtList('link', l.id), thinkForm('link', l.id, 'Why these two go together', 'Your thoughts on this link', false), privacy('link', l, 'this link'), btn('Delete link', () => remove('link', l.id, 'Delete this link and its thoughts? Both nodes stay.'), 'quiet start')];
 function linkRow(l, at) {
@@ -404,14 +408,13 @@ function settingsPage() {
 }
 
 // ---- the card on the map: a small window on a computer, a sheet on a phone ----
-function quickLinks(n) {  // the likeliest links, ready to tap
-  const linked = new Set(linksOf(n.id).flatMap(l => [l.a, l.b])), degree = o => linksOf(o.id).length, out = [], [first, second] = S.map.hows, kept = card.made || [];
-  const others = S.nodes.filter(o => o.id !== n.id && !linked.has(o.id)), goal = first && kindFor(first), top = others.filter(o => o.kind === goal).sort((a, b) => degree(b) - degree(a));
-  if (first) top.slice(0, 2).forEach(o => out.push({how: first, to: o}));
-  if (second) others.filter(o => !out.some(x => x.to === o)).sort((a, b) => b.changed - a.changed).slice(0, 1).forEach(o => out.push({how: second, to: o}));
-  return (kept.length > 0 || out.length > 0) && [h('p', {className: 'soft small hint'}, 'Tap to link'), h('div', {className: 'chips slide'}, kept.map(({id, text}) => btn(text, () => save(async () => { await call('DELETE', `/api/link/${id}`); card.made = kept.filter(k => k.id !== id); }), 'chip', {'aria-pressed': 'true'})),
-    out.map(({how, to}) => btn(`${how} ${to.name}`, () => save(async () => { const {id} = await call('POST', '/api/link', {a: n.id, b: to.id, how}); card.made = [...kept, {id, text: `${how} ${to.name}`}]; }), 'chip', {'aria-pressed': 'false'})))];
+function cardLinks(n) {  // what it's linked to, and the others one tap away
+  const links = linksOf(n.id), linked = new Set(links.flatMap(l => [l.a, l.b])), last = lastLink.from === n.id ? lastLink : {how: S.map.hows[0] || 'own', own: '', turned: false};
+  const to = id => () => openCard({type: 'new', from: n.id, to: id, back: n.id, menu: !!id, how: last.how, own: last.own, turned: last.turned}).then(() => id || $('#card-name')?.focus());
+  return [h('p', {className: 'soft small hint'}, links.length ? 'Linked' : 'Not linked yet. On the map, you can also drag it onto another node.'), links.length > 0 && h('ul', {className: 'linked'}, links.slice(-3).reverse().map(l => h('li', {}, h('button', {type: 'button', className: 'written', onclick: () => openCard({type: 'link', id: l.id})}, sentence(l, n.id)))), links.length > 3 && h('li', {}, h('a', {href: `#node-${n.id}`, className: 'small'}, `All ${links.length} links`))),
+    h('p', {className: 'soft small hint'}, 'Link it to'), h('div', {className: 'chips slide'}, S.nodes.filter(o => o.id !== n.id && !linked.has(o.id)).sort((a, b) => b.changed - a.changed).slice(0, 12).map(o => btn(o.name, to(o.id), 'chip')), btn('New or other…', to(), 'chip'))];
 }
+let lastLink = {};  // so that several nodes can be linked to one in the same way
 async function closeCard() {  // what was typed is saved first
   const c = card, key = `${c?.type}${c?.id}`, text = drafts[key];
   if (text?.trim() && !await save(async () => { await think(c.type, c.id, text); delete drafts[key]; })) return false;
@@ -424,30 +427,39 @@ function cardBody() {
   if (c.type === 'node') {
     const n = nodeOf(c.id), all = sliders(), few = phone.matches ? all.slice(0, 1) : all, notes = thoughtsOf(n.id);
     return [h('div', {className: 'top'}, h('h2', {}, n.name), close), S.kinds.length > 1 && setKind(n), few.map(s => rating(n, s)),
-      notes.slice(-1).map(t => h('p', {className: 'note-line'}, t.text)), area(`node${n.id}`, {id: `node${n.id}`, className: 'short', 'aria-label': 'Your thought', placeholder: notes.length ? 'Another thought' : 'Why? One line is plenty'}), quickLinks(n),
+      notes.slice(-1).map(t => h('p', {className: 'note-line'}, t.text)), area(`node${n.id}`, {id: `node${n.id}`, className: 'short', 'aria-label': 'Your thought', placeholder: notes.length ? 'Another thought' : 'Why? One line is plenty'}), cardLinks(n),
       h('div', {className: 'foot'}, h('a', {href: `#node-${n.id}`}, phone.matches ? 'More about it' : 'Open in Write'), btn('Done', closeCard))];
   }
-  if (c.type === 'link') { const l = S.links.find(l => l.id === c.id); return [h('div', {className: 'top'}, says(l), close), h('p', {className: 'soft small means'}, meaning(l.how)), thoughtList('link', l.id), area(`link${l.id}`, {id: `link${l.id}`, className: 'short', 'aria-label': 'Your thought', placeholder: 'Why do these two go together?'}), privacy('link', l, 'this link'),
+  if (c.type === 'link') { const l = S.links.find(l => l.id === c.id); return [h('div', {className: 'top'}, says(l), close), h('p', {className: 'soft small means'}, explain(l.how, nodeOf(l.a).name, nodeOf(l.b).name)), thoughtList('link', l.id), area(`link${l.id}`, {id: `link${l.id}`, className: 'short', 'aria-label': 'Your thought', placeholder: 'Why do these two go together?'}), privacy('link', l, 'this link'),
     h('div', {className: 'foot'}, btn('Delete link', () => remove('link', l.id, 'Delete this link and its thoughts? Both nodes stay.'), 'quiet start'), btn('Done', closeCard))]; }
   const from = nodeOf(c.from), to = nodeOf(c.to);  // a new node, a new link, or both
-  const name = !to && h('input', {id: 'card-name', value: c.name || '', required: true, maxLength: 80, autocomplete: 'off', list: from ? 'names' : undefined, placeholder: 'Name', 'aria-label': 'Name', oninput: e => c.name = e.target.value});
+  if (c.menu) {  // one tap on a relation makes the link
+    const ends = c.turned ? [to, from] : [from, to];
+    const pick = how => save(async () => { const {id} = await call('POST', '/api/link', {a: ends[0].id, b: ends[1].id, how}); lastLink = {from: from.id, how, own: '', turned: c.turned}; card = c.back ? {type: 'node', id: c.back} : {type: 'link', id}; });
+    return [h('div', {className: 'top'}, h('h2', {}, 'How do they relate?'), close), h('ul', {className: 'linked relations'}, S.map.hows.map(how => h('li', {}, h('button', {type: 'button', className: 'written', onclick: () => pick(how)}, h('span', {}, `${ends[0].name} `, h('b', {}, how), ` ${ends[1].name}`), h('span', {className: 'soft small'}, explain(how, ends[0].name, ends[1].name)))))),
+      h('div', {className: 'foot'}, btn('Swap the two', () => { c.turned = !c.turned; render(true); }, 'second'), btn('Own words…', () => { c.menu = false; c.how = 'own'; render(true); $('#own')?.focus(); }, 'quiet'))];
+  }
+  const name = !to && h('input', {id: 'card-name', value: c.name || '', required: true, maxLength: 80, autocomplete: 'off', list: from ? 'names' : undefined, placeholder: 'Name', 'aria-label': 'Name', oninput: e => { c.name = e.target.value; chips?.say(); }});
   const kind = !to && S.kinds.length > 1 && h('div', {});
-  const guess = () => { if (kind) kind.replaceChildren(kindChips(c.kind || (from ? kindFor(howOf(c)) : S.kinds[0].id), id => { c.kind = id; guess(); })); };
+  const guess = () => { if (kind) kind.replaceChildren(kindChips(c.kind || (from ? kindFor(howOf(c), c.turned) : S.kinds[0].id), id => { c.kind = id; guess(); })); };
   guess();
+  const other = () => to ? to.name : (c.name || '').trim(), chips = from && howChips(c, guess, () => c.turned ? [other(), from.name] : [from.name, other()]);
+  const parts = from ? [h('b', {}, from.name), chips, to ? h('b', {}, to.name) : name] : [name]; if (c.turned) parts.reverse();
   return [h('div', {className: 'top'}, h('h2', {}, to ? 'New link' : from ? 'New node, linked' : 'New node'), close), h('form', {onsubmit: async e => {
     e.preventDefault(); const how = from && howOf(c); if (from && !how) return toast('Write how they relate.');
     let id = c.to;
     const ok = await save(async () => {
       if (!to) {
         const there = nodeNamed(c.name);
-        id = there ? there.id : (await call('POST', '/api/node', {map: here, name: c.name, x: c.x, y: c.y, ...(c.kind || from) && {kind: c.kind || kindFor(how)}})).id;
+        id = there ? there.id : (await call('POST', '/api/node', {map: here, name: c.name, x: c.x, y: c.y, ...(c.kind || from) && {kind: c.kind || kindFor(how, c.turned)}})).id;
       }
-      if (from) { const l = await call('POST', '/api/link', {a: c.from, b: id, how}); await think('link', l.id, c.why || ''); }
-      card = to ? null : {type: 'node', id};
+      if (from) { const l = await call('POST', '/api/link', {a: c.turned ? id : c.from, b: c.turned ? c.from : id, how}); await think('link', l.id, c.why || ''); }
+      if (from) lastLink = {from: c.from, how: c.how, own: c.own, turned: c.turned};
+      card = c.back ? {type: 'node', id: c.back} : to ? null : {type: 'node', id};
     });
-    if (ok && !to) $(`#node${id}`)?.focus();
-  }}, from && h('b', {}, from.name), from && howChips(c, guess), to ? h('b', {}, to.name) : name, kind, from && h('textarea', {id: 'card-why', className: 'short', value: c.why || '', maxLength: 4000, placeholder: 'Why? (optional)', 'aria-label': 'Why are they connected?', oninput: e => c.why = e.target.value}),
-  h('div', {className: 'foot'}, h('span', {}), h('button', {}, to ? 'Add link' : 'Add to map')))];
+    if (ok && !to && !c.back) $(`#node${id}`)?.focus();
+  }}, parts, kind, from && h('textarea', {id: 'card-why', className: 'short', value: c.why || '', maxLength: 4000, placeholder: 'Why? (optional)', 'aria-label': 'Why are they connected?', oninput: e => c.why = e.target.value}),
+  h('div', {className: 'foot'}, from ? btn('Swap the two', () => { c.turned = !c.turned; render(true); }, 'quiet start') : h('span', {}), h('button', {}, to ? 'Add link' : 'Add to map')))];
 }
 function placeCard() {  // beside its node, and never off the map
   const docked = card && card.type !== 'new' && !phone.matches;
@@ -502,7 +514,7 @@ function render(stay) {
 const map = new MindMap($('canvas'), {
   open: id => openCard({type: 'node', id}), link: id => openCard({type: 'link', id}), empty: () => { if (card) closeCard(); },
   add: (x, y) => { if (!phone.matches) openCard({type: 'new', x, y}).then(() => $('#card-name')?.focus()); },
-  join: (from, to, x, y) => openCard({type: 'new', from, to, x, y, how: S.map.hows[0] || 'own'}).then(() => $(to ? '#card-why' : '#card-name')?.focus()),
+  join: (from, to, x, y) => openCard({type: 'new', from, to, x, y, menu: !!to, how: S.map.hows[0] || 'own'}).then(() => to || $('#card-name')?.focus()),
   place: (id, x, y) => { const n = nodeOf(id); n.x = x; n.y = y; $('#tidy').hidden = false; call('PATCH', `/api/node/${id}`, {x, y}).catch(e => toast(e.message)); },
   moved: () => placeCard(),
 });

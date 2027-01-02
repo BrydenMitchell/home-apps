@@ -171,6 +171,12 @@ class MindMap {
     return best;
   }
 
+  under(e) {  // the node that the one being dragged would be dropped on
+    const [x, y] = this.inside(e); let best = null, near = (e.pointerType === 'mouse' ? 2 : 10) / this.view.k;
+    for (const p of this.points.values()) if (p !== this.held) { const d = Math.hypot(p.x - x, p.y - y) - p.r; if (d < near) { near = d; best = p; } }
+    return best;
+  }
+
   onDot(e) {
     if (e.pointerType === 'touch') return null;
     const [x, y] = this.inside(e);
@@ -183,9 +189,11 @@ class MindMap {
     if (e.pointerType === 'touch') document.activeElement?.blur();
     this.canvas.setPointerCapture(e.pointerId);
     this.fingers.set(e.pointerId, {x: e.offsetX, y: e.offsetY});
-    if (this.fingers.size === 1) { this.from = this.onDot(e); this.held = this.from ? null : this.at(e); this.start = {x: e.offsetX, y: e.offsetY}; this.moved = false; }
-    else { this.held = this.from = null; this.moved = true; }
+    if (this.fingers.size === 1) { this.from = this.onDot(e); this.held = this.from ? null : this.at(e); this.start = {x: e.offsetX, y: e.offsetY}; this.moved = false; this.home = this.held && [this.held.x, this.held.y]; }
+    else { this.goHome(); this.held = this.from = null; this.moved = true; }
   }
+
+  goHome() { if (this.held && this.moved) { [this.held.x, this.held.y] = this.home; this.target = null; this.draw(); } }
 
   move(e) {
     const f = this.fingers.get(e.pointerId);
@@ -206,7 +214,7 @@ class MindMap {
       if (this.from) { [this.toX, this.toY] = this.inside(e); this.hover = this.at(e); }
       else if (this.held) {
         [this.held.x, this.held.y] = this.inside(e);
-        this.heat = Math.max(this.heat, .25); this.run();
+        this.heat = 0; this.target = this.under(e);  // the others stay put, so that it can be dropped on one
       } else { this.view.x += e.offsetX - f.x; this.view.y += e.offsetY - f.y; }
       this.draw();
     }
@@ -215,10 +223,12 @@ class MindMap {
 
   up(e) {
     if (!this.fingers.delete(e.pointerId) || this.fingers.size) return;
-    const p = this.held, from = this.from, done = e.type === 'pointerup';
+    const p = this.held, from = this.from, done = e.type === 'pointerup', target = this.target;
+    if (p && this.moved && (target || !done)) { this.goHome(); this.held = null; if (done) this.on.join(p.n.id, target.n.id, ...this.inside(e)); return; }
+    this.target = null;
     this.held = this.from = null;
     if (from) { this.draw(); if (done && this.moved) { const to = this.at(e); if (to !== from) this.on.join(from.n.id, to && to.n.id, ...this.inside(e)); } return; }
-    if (this.moved) { if (p) { p.fixed = true; this.on.place(p.n.id, p.x, p.y); } return; }
+    if (this.moved) { if (p) { p.fixed = true; this.on.place(p.n.id, p.x, p.y); this.heat = Math.max(this.heat, .25); this.run(); } return; }
     if (!done) return;
     if (p) return this.on.open(p.n.id);
     const l = this.lineAt(e);
@@ -258,6 +268,7 @@ class MindMap {
       c.globalAlpha = chosen && !close.has(p) ? .4 : 1;
       if (fill) { c.fillStyle = fill; c.fill(this.shape(p)); } else { c.strokeStyle = this.colour('neutral'); c.lineWidth = 2; c.stroke(this.shape(p)); }
       if (p === chosen) { c.strokeStyle = this.colour('accent'); c.lineWidth = 3; c.stroke(this.shape(p, 5)); }
+      if (p === this.target || (this.from && this.moved && p === this.hover && p !== this.from)) { c.globalAlpha = 1; c.strokeStyle = this.colour('accent'); c.lineWidth = 4; c.stroke(this.shape(p, 10)); }
       if (!this.from && !this.held && (p === this.hover || p === chosen) && matchMedia('(hover: hover)').matches) {
         const d = this.dot(p); c.globalAlpha = 1; c.beginPath(); c.arc(d.x, d.y, 6.5 / v.k, 0, 7); c.fillStyle = this.colour('accent'); c.fill(); c.strokeStyle = this.colour('bg'); c.lineWidth = 2 / v.k; c.stroke();
       }
