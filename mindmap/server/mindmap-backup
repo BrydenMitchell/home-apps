@@ -1,0 +1,39 @@
+#!/bin/bash
+# Nightly encrypted copy of the maps, saved to the NAS. Runs on Proxmox as /usr/local/sbin/mindmap-backup, started by mindmap-backup.timer.
+# The maps are private. They go from the container straight into the lock, and are never written to Proxmox's disk.
+# Only the private half of Bryden's "Server backup key", in Bitwarden, opens a copy: see unlock-maps.
+set -euo pipefail
+umask 077
+GUEST=@GUEST@
+SHARE=/mnt/pve/pve-backup
+DEST=${DEST:-$SHARE/encrypted}      # shared with encrypted-backup and host-settings-backup, which only touch their own files
+KEY=${KEY:-/etc/backup-key.pub}     # public half only
+DAILY=7 WEEKLY=4 MONTHLY=6
+
+ls "$SHARE/" >/dev/null                # wakes the automount
+[ "$(stat -f -c %T "$SHARE/")" = smb2 ] || { echo "NAS share is not mounted" >&2; exit 1; }
+[ -s "$KEY" ] || { echo "no public key at $KEY" >&2; exit 1; }
+mkdir -p "$DEST"
+out=$DEST/mindmap-$(date +%Y-%m-%d_%H%M%S).db.age
+trap 'rm -f "${out:?}.partial"' EXIT
+# map-copy checks the copy before it sends it. If it stops, so does this
+pct exec "$GUEST" -- /usr/local/sbin/map-copy out | /usr/local/bin/age -R "$KEY" > "$out.partial"
+head -c 21 "$out.partial" | grep -qx "age-encryption.org/v1" || { echo "the result is not an age file" >&2; exit 1; }
+[ "$(stat -c %s "$out.partial")" -gt 20000 ] || { echo "the result is suspiciously small" >&2; exit 1; }
+mv "$out.partial" "$out"
+echo "saved $out"
+
+# Keep the newest copy of each of the last 7 days, 4 weeks and 6 months; only this script's own files
+declare -A keep
+pick() { # format, how many
+    local -A seen=(); local n=0 f d p
+    while read -r f; do
+        d=${f#mindmap-}; p=$(date -d "${d%%_*}" +"$1")
+        [ -n "${seen[$p]:-}" ] && continue
+        [ "$n" -lt "$2" ] || break
+        seen[$p]=1; keep[$f]=1; n=$((n+1))
+    done < <(files)
+}
+files() { find "$DEST" -maxdepth 1 -type f -name 'mindmap-????-??-??_??????.db.age' -printf '%f\n' | sort -r; }
+pick %F $DAILY; pick %G-%V $WEEKLY; pick %Y-%m $MONTHLY
+for f in $(files); do [ -n "${keep[$f]:-}" ] || rm -f -- "${DEST:?}/${f:?}"; done

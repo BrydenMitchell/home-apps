@@ -1,5 +1,6 @@
 import importlib
 import json
+import subprocess
 import sys
 import threading
 import time
@@ -267,3 +268,29 @@ def test_helper(tmp_path, monkeypatch, ai):
 
 def test_helper_without_ai(page, m):
     assert talk(page, map=m, node=None, turns=[])["state"] == "failed"
+
+
+SERVER = Path(__file__).resolve().parents[1] / "server"
+
+
+def test_try_helper(tmp_path, ai):
+    (tmp_path / "key").write_text("made-up-key")
+    ai.says = json.dumps({"question": "Which one tastes best?", "nodes": [{"name": "Taste", "kind": "Reason", "quote": ""}], "links": []})
+    out = subprocess.run([sys.executable, SERVER / "try-helper", "two"], capture_output=True, text=True, env={
+        "AI_URL": f"http://127.0.0.1:{ai.server_port}/v1", "AI_KEY_FILE": str(tmp_path / "key"), "APP": str(SERVER.parent)})
+    assert out.returncode == 0 and "OK: two" in out.stdout and "Taste" in out.stdout, out.stderr
+
+
+def test_copy_and_put_back(page, m, tmp_path):
+    def copy(what, data=None):
+        return subprocess.run([sys.executable, SERVER / "map-copy", what], input=data, capture_output=True, env={"APP_DATA": str(tmp_path)})
+    add(page, "node", map=m, name="Woodworking")
+    saved = copy("out").stdout
+    assert copy("check", saved).returncode == 0
+    add(page, "node", map=m, name="A later one")
+    for bad in (b"junk", saved[:30000], saved[:20000] + b"x" * 9000 + saved[29000:]):
+        assert copy("in", bad).returncode != 0
+    assert len(see(page, m)["nodes"]) == 2, "a damaged copy changes nothing"
+    assert copy("in", saved).returncode == 0
+    assert [n["name"] for n in see(page, m)["nodes"]] == ["Woodworking"]
+    assert (tmp_path / "app.db.before").exists()

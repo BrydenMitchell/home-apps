@@ -1,0 +1,35 @@
+#!/bin/bash
+# Gives the mind map its own key for the AI switchboard. Runs inside ai (112) as root. It opens no chats and no model logs, and shows no key.
+#   on-ai add ADDRESS   makes the key, adds it to the switchboard, and lets ADDRESS in on port 9292. Safe to run again. Then restart llama-swap
+#   on-ai key           writes the key to standard output, for the pipe that puts it on the mind map. Never to a screen
+#   on-ai undo          puts the three files from before back. Then restart llama-swap
+set -Eeuo pipefail   # E: the undo below also works for what fails inside a function
+ETC=${ETC:-/etc}   # another folder is only for tests
+env=$ETC/llama-swap/env config=$ETC/llama-swap/config.yaml wall=$ETC/nftables.conf
+valid() { (set -a; . "$env"; set +a; "${SWAP:-/usr/local/bin/llama-swap}" --config "$config" -validate); }
+walls() { [ "$ETC" != /etc ] || systemctl restart nftables; }
+back() { for f in "$env" "$config" "$wall"; do cp -a "$f.before-mindmap" "$f"; done; }
+case ${1:-} in
+  add)
+    [[ ${2:-} =~ ^10\.1\.20\.[0-9]{1,3}$ ]] || { echo "on-ai: give the address of the mind map" >&2; exit 1; }
+    if grep -q '^MINDMAP_KEY=' "$env"; then echo "The mind map already has a key."; exit; fi
+    [ "$(grep -cF '  - "${env.BRYDEN_KEY}"' "$config")" = 1 ] && [ "$(grep -c 'comment "frontdoor: chat page and switchboard"' "$wall")" = 1 ] ||
+      { echo "on-ai: the settings aren't as expected. Nothing changed" >&2; exit 1; }
+    for f in "$env" "$config" "$wall"; do cp -a "$f" "$f.before-mindmap"; done
+    trap 'echo "on-ai: failed, so the files from before are back" >&2; back; exit 1' ERR
+    [ -z "$(tail -c 1 "$env")" ] || echo >> "$env"   # a last line without an end
+    printf 'MINDMAP_KEY=%s\n' "$(head -c 48 /dev/urandom | base64 -w0 | tr -dc 'A-Za-z0-9')" >> "$env"
+    sed -i '/^  - "${env.BRYDEN_KEY}"$/a\  - "${env.MINDMAP_KEY}"' "$config"
+    sed -i '/comment "frontdoor: chat page and switchboard"$/a\		ip saddr '"$2"' tcp dport 9292 accept comment "mindmap: switchboard"' "$wall"
+    for f in "$config" "$wall"; do diff "$f.before-mindmap" "$f" || [ $? -eq 1 ]; done
+    nft -c -f "$wall"
+    valid
+    walls
+    trap - ERR
+    echo "Added. Restart llama-swap once no answer is being written." ;;
+  key)
+    [ ! -t 1 ] || { echo "on-ai: this would show the key on the screen" >&2; exit 1; }
+    sed -n 's/^MINDMAP_KEY=//p' "$env" ;;
+  undo) back; walls; echo "The files from before are back. Restart llama-swap." ;;
+  *) sed -n '2,5s/^# *//p' "$0"; exit 1 ;;
+esac

@@ -1,0 +1,26 @@
+#!/bin/bash
+# Puts a backup of the maps back, or only checks that it opens. Bryden runs it on the MacBook; Claude never does, because the maps are private.
+# First copy the whole "Server backup key" note from Bitwarden to the clipboard. Nothing unlocked is saved on this Mac or on Proxmox.
+#   unlock-maps list                the copies there are
+#   unlock-maps check [NAME.age]    opens the newest copy, or that one, and says whether it is whole. Changes nothing
+#   unlock-maps restore [NAME.age]  puts it in place of the maps of now, after a yes
+set -euo pipefail
+export PATH=/opt/homebrew/bin:$PATH
+PVE=${PVE:-root@10.1.20.2} SRC=${SRC:-/mnt/pve/pve-backup/encrypted} GUEST=${GUEST:-@GUEST@}
+what=${1:-}
+case $what in
+  list) ssh "$PVE" "ls -lh $SRC" | grep mindmap-; exit ;;
+  check|restore) ;;
+  *) sed -n '2,6s/^# *//p' "$0"; exit 1 ;;
+esac
+pbpaste | grep -q '^AGE-SECRET-KEY-' || { echo "The clipboard doesn't hold the key. Copy the whole \"Server backup key\" note, then run this again." >&2; exit 1; }
+f=${2:-$(ssh "$PVE" "ls $SRC" | grep '^mindmap-.*[.]age$' | sort | tail -1)}
+[[ $f =~ ^mindmap-[0-9_-]+\.db\.age$ ]] || { echo "Not a backup of the maps: $f" >&2; exit 1; }
+echo "Copy: $f"
+do=check
+if [ "$what" = restore ]; then
+  read -r -p "This replaces the maps of now with that copy. Type yes: " answer
+  [ "$answer" = yes ] || { echo "Nothing changed."; exit 1; }
+  do=in
+fi
+ssh "$PVE" "cat $SRC/$f" | age -d -i <(pbpaste) | ssh "$PVE" "pct exec $GUEST -- /usr/local/sbin/map-copy $do"

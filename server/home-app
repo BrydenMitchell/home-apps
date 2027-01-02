@@ -14,7 +14,7 @@ set -euo pipefail
 umask 022
 APPS=/opt/apps DATA=/var/lib/apps COPIES=/var/backups/apps INCOMING=/var/lib/home-app/incoming
 SITES=/etc/nginx/sites-enabled ENABLED=/var/lib/home-app/installed DOMAIN=bmpv.ca
-RESERVED=" home bingo plex proxmox nas unifi vpn ai models approver setup homepage server starter briefs retired "
+RESERVED=" home bingo plex proxmox nas unifi vpn ai models approver setup homepage server starter briefs retired pc mindmap "
 
 die() { echo "home-app: $*" >&2; exit 1; }
 valid() { [[ $1 =~ ^[a-z][a-z0-9-]{1,20}$ && $RESERVED != *" $1 "* ]] || die "not an app name: $1"; }

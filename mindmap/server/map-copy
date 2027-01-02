@@ -1,0 +1,64 @@
+#!/usr/bin/python3 -I
+"""Copies all the maps out of the container, or puts a copy back. Runs inside it as root. It shows nothing of what is in them.
+  map-copy out          writes a checked copy of the database to standard output. Never to a screen
+  map-copy check        reads a copy from standard input and says whether it is whole
+  map-copy in           the same check, then puts that copy in place of the maps. The old ones stay beside it as app.db.before"""
+import os
+import pwd
+import shutil
+import sqlite3
+import subprocess
+import sys
+from pathlib import Path
+
+HOME = Path(os.environ.get("APP_DATA", "/var/lib/mindmap"))
+LIVE = HOME / "app.db"
+
+
+def whole(data):
+    """Stops unless this is an undamaged database of this app"""
+    if not data.startswith(b"SQLite format 3\0"):
+        sys.exit("map-copy: this is not a copy of the maps")
+    db = sqlite3.connect(":memory:")
+    try:
+        db.deserialize(data)
+        if db.execute("PRAGMA integrity_check").fetchall() != [("ok",)] or db.execute("PRAGMA foreign_key_check").fetchone():
+            sys.exit("map-copy: this copy is damaged")
+        db.execute("SELECT id FROM map LIMIT 1"), db.execute("SELECT id FROM node LIMIT 1")
+    except sqlite3.Error:
+        sys.exit("map-copy: this copy is damaged, or from something else")
+
+
+what = sys.argv[1:]
+if what == ["out"]:
+    if sys.stdout.isatty():
+        sys.exit("map-copy: this would show the maps on the screen. Send it to a file or a program")
+    live = sqlite3.connect(f"file:{LIVE}?mode=ro", uri=True, timeout=30)
+    data = live.serialize()
+    live.close()
+    whole(data)
+    sys.stdout.buffer.write(data)
+    sys.stdout.buffer.flush()
+elif what in (["check"], ["in"]):
+    data = sys.stdin.buffer.read()
+    whole(data)
+    if what == ["in"]:
+        os.umask(0o077)
+        service = "APP_DATA" not in os.environ  # another folder is only for tests
+        if service:
+            subprocess.run(["systemctl", "stop", "mindmap"], check=True)
+        new = HOME / "app.db.new"
+        new.write_bytes(data)
+        if service:
+            owner = pwd.getpwnam("mindmap")
+            os.chown(new, owner.pw_uid, owner.pw_gid)
+        if LIVE.exists():
+            shutil.copy2(LIVE, HOME / "app.db.before")
+        for leftover in ("app.db-journal", "app.db-wal", "app.db-shm"):
+            (HOME / leftover).unlink(missing_ok=True)
+        new.replace(LIVE)
+        if service:
+            subprocess.run(["systemctl", "start", "mindmap"], check=True)
+    print("The copy is whole." if what == ["check"] else "The copy is in place. The maps from before are in app.db.before; delete that when all is well.")
+else:
+    sys.exit(__doc__)
