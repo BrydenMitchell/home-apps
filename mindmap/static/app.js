@@ -3,7 +3,7 @@ const $ = s => document.querySelector(s);
 const panel = $('#panel'), side = $('#side'), rail = $('#rail'), cardBox = $('#card'), bar = $('#find'), phone = matchMedia('(max-width: 899px)');
 let S = {map: null, kinds: [], sliders: [], nodes: [], links: [], thoughts: [], answers: []}, A = {maps: [], starts: [], helper: false};
 const drafts = {}, opened = new Set(), talks = {};
-let sort = 'recent', asked = null, card = null, here = null;
+let sort = 'recent', only = false, last = null, asked = null, card = null, here = null;
 try { here = +localStorage.getItem('map') || null; } catch { /* the first map then */ }
 
 // ---- small tools ----
@@ -76,7 +76,7 @@ async function remove(table, id, question, then) {
   if (table === 'node') for (const k of ['node', 'new', 'talk']) delete drafts[k + id];
   if (then) go(then);
 }
-const privacy = (table, row, what) => h('label', {className: 'switch'}, h('input', {type: 'checkbox', checked: row.private, onchange: e => save(() => call('PATCH', `/api/${table}/${row.id}`, {private: e.target.checked}))}), `Private: only use ${what} in chats with me`);
+const privacy = (table, row, what) => h('label', {className: 'switch'}, h('input', {type: 'checkbox', checked: row.private, onchange: e => save(() => call('PATCH', `/api/${table}/${row.id}`, {private: e.target.checked}))}), `Use ${what} only in chats with me`);
 function mark(n) {
   const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg'), path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
   svg.setAttribute('viewBox', '-1.35 -1.35 2.7 2.7'); svg.setAttribute('aria-hidden', 'true');
@@ -92,21 +92,18 @@ const gaps = n => 2 * !thoughtsOf(n.id).length + 2 * !linksOf(n.id).length + (un
 const todo = () => S.nodes.filter(n => gaps(n) > 1).sort((a, b) => gaps(b) - gaps(a) || (b.size || 0) - (a.size || 0));
 function summary(n) {
   const t = thoughtsOf(n.id).length, l = linksOf(n.id).length;
-  return [S.kinds.length > 1 && S.kinds[n.shape]?.name, unrated(n) > 0 && unrated(n) === sliders().length && 'not rated', t ? count(t, 'thought') : 'no thoughts', l ? count(l, 'link') : 'no links'].filter(Boolean).join(' · ');
+  if (only) return `Needs ${[unrated(n) > 0 && unrated(n) === sliders().length && 'rating', !t && 'a thought', !l && 'a link'].filter(Boolean).join(', ') || 'more'}`;
+  return [S.kinds.length > 1 && S.kinds.find(k => k.id === n.kind)?.name, t && count(t, 'thought'), l && count(l, 'link')].filter(Boolean).join(' · ') || 'Nothing written yet';
 }
 const item = (n, to = 'node') => h('li', {}, h('a', {href: `#${to}-${n.id}`, 'aria-current': route().id === n.id && 'true'}, mark(n), h('span', {}, h('b', {}, n.name), h('span', {className: 'soft small'}, summary(n)))));
 function nodeList() {
-  const text = bar.value.trim().toLowerCase(), last = n => Math.max(n.changed, ...thoughtsOf(n.id).map(t => t.changed), ...linksOf(n.id).map(l => l.changed));
-  const by = {recent: n => -last(n), important: n => -(n.size || 0) * 10 - Math.abs(n.tone || 0), name: () => 0}[sort], rows = S.nodes.filter(n => n.name.toLowerCase().includes(text)).map(n => [by(n), n]).sort((a, b) => a[0] - b[0] || a[1].name.localeCompare(b[1].name));
-  const gap = text ? [] : todo().slice(0, 3);
-  return [gap.length > 0 && [h('div', {className: 'tools'}, h('h2', {}, 'Needs filling in'), todo().length > 3 && h('a', {href: '#fill'}, `All ${todo().length}`)), h('ul', {className: 'nodes'}, gap.map(n => item(n)))],
-    h('div', {className: 'tools'}, h('h2', {}, text ? 'Found' : count(S.nodes.length, 'node')), h('select', {id: 'sort', 'aria-label': 'Order', onchange: e => { sort = e.target.value; render(true); }},
-      [['recent', 'Latest first'], ['important', 'Largest first'], ['name', 'A to Z']].map(([v, t]) => h('option', {value: v, selected: v === sort}, t)))),
-    h('ul', {className: 'nodes'}, rows.length ? rows.map(([, n]) => item(n)) : h('li', {className: 'soft'}, text ? 'Not on this map yet. Press Add to put it there.' : 'Nothing here yet.'))];
-}
-function fillPage() {
-  const rows = todo();
-  return [h('h2', {}, rows.length ? `${count(rows.length, 'node')} could use a little more` : 'Nothing needs filling in'), h('p', {className: 'soft'}, 'These have no thoughts, no links or no ratings yet.'), h('ul', {className: 'nodes'}, rows.map(n => item(n)))];
+  const text = bar.value.trim().toLowerCase(), latest = n => Math.max(n.changed, ...thoughtsOf(n.id).map(t => t.changed), ...linksOf(n.id).map(l => l.changed)), gap = todo();
+  const by = {recent: n => -latest(n), important: n => -(n.size || 0) * 10 - Math.abs(n.tone || 0), name: () => 0}[sort];
+  const rows = only ? gap.filter(n => n.name.toLowerCase().includes(text)) : S.nodes.filter(n => n.name.toLowerCase().includes(text)).map(n => [by(n), n]).sort((a, b) => a[0] - b[0] || a[1].name.localeCompare(b[1].name)).map(r => r[1]);
+  const tab = (on, label) => btn(label, () => { only = on; if (phone.matches) go(on ? '#fill' : '#list'); else { render(true); side.scrollTop = 0; } }, '', {'aria-pressed': String(only === on)});
+  return [h('div', {className: 'which', role: 'group', 'aria-label': 'Which nodes'}, tab(false, `All ${S.nodes.length}`), tab(true, `To fill in ${gap.length}`)),
+    !only && h('select', {id: 'sort', 'aria-label': 'Order', onchange: e => { sort = e.target.value; render(true); }}, [['recent', 'Latest first'], ['important', 'Largest first'], ['name', 'A to Z']].map(([v, t]) => h('option', {value: v, selected: v === sort}, t))),
+    h('ul', {className: 'nodes'}, rows.length ? rows.map(n => item(n)) : h('li', {className: 'soft none'}, text ? 'Not here. Press Add to put it on the map.' : only ? 'Everything has a rating, a thought and a link.' : 'Nothing here yet.'))];
 }
 
 // ---- sliders on a node ----
@@ -120,7 +117,7 @@ function rating(n, s) {
   const id = `slider${s.id}`, start = s.both ? 0 : 3, get = () => n.ratings[s.id] ?? null, set = v => { if (v === null) delete n.ratings[s.id]; else n.ratings[s.id] = v; look(n); map.set(S.nodes, S.links); map.draw(); if (side.firstChild) swap(side, nodeList()); };
   const out = h('output', {}), box = h('div', {className: 'rate'}), clear = btn('Clear', () => put(null), 'quiet', {'aria-label': `Clear ${s.name}`});
   const slide = h('input', {type: 'range', min: s.both ? -5 : 1, max: 5, step: 1, id});
-  const show = v => { slide.value = v ?? start; box.classList.toggle('unset', v === null); out.textContent = v === null ? 'Not set' : word(s, v); clear.hidden = v === null; slide.setAttribute('aria-valuetext', out.textContent); };
+  const show = v => { slide.value = v ?? start; box.classList.toggle('unset', v === null); out.textContent = v === null ? 'Not set' : s.both ? (v > 0 ? `+${v}` : v ? `−${-v}` : '0') : `${v} of 5`; clear.hidden = v === null; slide.setAttribute('aria-valuetext', v === null ? 'Not set' : word(s, v)); };
   const put = async v => {
     const before = get(); show(v);
     if (v === before) return;
@@ -137,22 +134,20 @@ function rating(n, s) {
 }
 
 // ---- thoughts and links ----
-function thoughtList(place, id) {
-  return h('ul', {className: 'thoughts'}, S.thoughts.filter(t => t[place] === id).map(t => {
-    const edit = `edit${t.id}`;
-    if (edit in drafts) return h('li', {}, h('form', {onsubmit: e => { e.preventDefault(); save(async () => { await call('PATCH', `/api/thought/${t.id}`, {text: drafts[edit]}); delete drafts[edit]; }); }},
-      area(edit, {id: edit, 'aria-label': 'Change this thought', required: true}), h('div', {className: 'row'}, h('button', {}, 'Save'), btn('Cancel', () => { delete drafts[edit]; render(true); }, 'quiet'))));
-    return h('li', {}, h('p', {}, t.text), h('div', {className: 'row acts'},
-      btn('Edit', () => { drafts[edit] = t.text; render(true); document.getElementById(edit)?.focus(); }, 'quiet'),
-      btn(t.private ? 'Private ✓' : 'Make private', () => save(() => call('PATCH', `/api/thought/${t.id}`, {private: !t.private})), 'quiet', {'aria-pressed': String(t.private), title: 'Private thoughts are only used in chats with you'}),
-      btn('Delete', () => remove('thought', t.id, 'Delete this thought?'), 'quiet')));
-  }));
+// What was written, as plain text. Tapping it opens it, with everything that can be done to it
+function written(table, row, most) {
+  const key = `${table}${row.id}-edit`, done = () => { delete drafts[key]; render(true); };
+  if (!(key in drafts)) return [h('button', {type: 'button', className: 'written', title: 'Change it', onclick: () => { drafts[key] = row.text; render(true); document.getElementById(key)?.focus(); }}, row.text), row.private && h('span', {className: 'tag'}, 'Only in chats with me')];
+  return h('form', {onsubmit: e => { e.preventDefault(); save(async () => { await call('PATCH', `/api/${table}/${row.id}`, {text: drafts[key]}); delete drafts[key]; }); }},
+    area(key, {id: key, maxLength: most, 'aria-label': 'Change it', required: true}), privacy(table, row, 'this'),
+    h('div', {className: 'row'}, h('button', {}, 'Save'), btn('Cancel', done, 'quiet'), btn('Delete', () => remove(table, row.id, table === 'answer' ? 'Delete this answer?' : 'Delete this thought?'), 'quiet bad')));
 }
+const thoughtList = (place, id) => h('ul', {className: 'thoughts'}, S.thoughts.filter(t => t[place] === id).map(t => h('li', {}, written('thought', t, 4000))));
 // Every paragraph becomes a thought of its own
 async function think(place, id, text) { for (const p of text.split(/\n\s*\n/).map(p => p.trim()).filter(Boolean)) await call('POST', '/api/thought', {[place]: id, text: p}); }
 function thinkForm(place, id, label, hint, shown = true) {
   const key = `${place}${id}`;
-  return h('form', {onsubmit: e => { e.preventDefault(); const text = drafts[key]; if (text?.trim()) save(async () => { await think(place, id, text); delete drafts[key]; }, `#${key}`); }},
+  return h('form', {className: 'think', onsubmit: e => { e.preventDefault(); const text = drafts[key]; if (text?.trim()) save(async () => { await think(place, id, text); delete drafts[key]; }, `#${key}`); }},
     shown && h('label', {htmlFor: key}, label), area(key, {id: key, 'aria-label': label, placeholder: hint}), h('div', {className: 'row'}, h('button', {}, 'Save')));
 }
 // Chips to choose how two nodes relate. d.how is the choice, or 'own' with the words in d.own
@@ -188,7 +183,7 @@ function linkForm(n) {
   }}, parts, h('textarea', {id: 'why', value: d.why, maxLength: 4000, placeholder: 'Why? (optional)', 'aria-label': 'Why are they connected?', oninput: e => d.why = e.target.value}),
   h('div', {className: 'row'}, h('button', {}, 'Add link'), btn('Swap the two', () => { d.turned = !d.turned; render(true); }, 'quiet'), btn('Close', () => { d.open = false; render(true); }, 'quiet')));
 }
-const says = (l, at) => { const end = id => id === at ? h('b', {}, nodeOf(id).name) : h('a', {href: `#node-${id}`}, nodeOf(id).name); return h('p', {}, end(l.a), ` ${l.how} `, end(l.b), l.private && h('span', {className: 'tag'}, ' · private')); };
+const says = (l, at) => { const end = id => id === at ? h('b', {}, nodeOf(id).name) : h('a', {href: `#node-${id}`}, nodeOf(id).name); return h('p', {}, at === l.a ? [l.how[0].toUpperCase() + l.how.slice(1) + ' ', end(l.b)] : at === l.b ? [end(l.a), ` ${l.how} this`] : [end(l.a), ` ${l.how} `, end(l.b)], l.private && h('span', {className: 'tag'}, ' · private')); };
 const linkInside = l => [thoughtList('link', l.id), thinkForm('link', l.id, 'Why these two go together', 'Your thoughts on this link', false), privacy('link', l, 'this link'), btn('Delete link', () => remove('link', l.id, 'Delete this link and its thoughts? Both nodes stay.'), 'quiet start')];
 function linkRow(l, at) {
   const open = opened.has(l.id), notes = S.thoughts.filter(t => t.link === l.id);
@@ -207,11 +202,11 @@ function field(n, name, el) {
 }
 const nameField = n => field(n, 'name', h('input', {className: 'name', id: 'name', value: n.name, maxLength: 80, 'aria-label': 'Name', autocomplete: 'off', onkeydown: e => { if (e.key === 'Enter') e.target.blur(); }}));
 const kindField = n => S.kinds.length > 1 && [h('label', {htmlFor: 'kind'}, 'Kind'), h('select', {id: 'kind', onchange: e => save(() => call('PATCH', `/api/node/${n.id}`, {kind: +e.target.value}))}, S.kinds.map(k => h('option', {value: k.id, selected: k.id === n.kind}, k.name)))];
-const rates = n => [sliders().map(s => rating(n, s)), h('a', {href: '#setup', className: 'small'}, 'Add or remove sliders')];
+const rates = n => [sliders().map(s => rating(n, s)), h('a', {href: '#setup', className: 'small more'}, 'Change sliders')];
 const ending = n => h('div', {className: 'end'}, privacy('node', n, 'this node'), btn('Delete node', () => remove('node', n.id, `Delete “${n.name}”, with ${count(thoughtsOf(n.id).length, 'thought')} and ${count(linksOf(n.id).length, 'link')}?`, '#list'), 'danger'));
 function writing(n) {
-  return [h('section', {className: 'wrote'}, thoughtList('node', n.id), thinkForm('node', n.id, 'Your thoughts', thoughtsOf(n.id).length ? 'Keep writing. Every paragraph becomes a thought.' : 'What do you think about it? Every paragraph becomes a thought.', false)),
-    h('h3', {}, 'Goes with'), h('ul', {className: 'links'}, linksOf(n.id).map(l => linkRow(l, n.id))), linkForm(n)];
+  return [h('section', {className: 'wrote'}, thoughtList('node', n.id), thinkForm('node', n.id, 'Your thoughts', thoughtsOf(n.id).length ? 'Keep writing. A blank line starts a new thought.' : 'What do you think about it? A blank line starts a new thought.', false)),
+    h('h3', {}, 'Links'), h('ul', {className: 'links'}, linksOf(n.id).map(l => linkRow(l, n.id))), linkForm(n)];
 }
 const aboutField = n => [h('label', {htmlFor: 'about', className: 'gap'}, 'What it is'), field(n, 'about', h('textarea', {id: 'about', value: n.about, maxLength: 2000, placeholder: 'Only if the name doesn’t say it all'}))];
 function nodePage(id) {
@@ -259,13 +254,13 @@ function suggestions(t) {
     for (const name of [l.from, l.to]) { const n = t.nodes.find(n => same(n.name, name)); if (n) await keepNode(n); }
     await call('POST', '/api/link', {map: here, a: l.from, b: l.to, how: l.how}); t.links = t.links.filter(o => o !== l);
   };
-  const choice = (yes, no, what) => h('div', {className: 'row'}, btn('Keep', yes, 'quiet', {'aria-label': `Keep ${what}`}), btn('Skip', no, 'quiet', {'aria-label': `Skip ${what}`}));
+  const off = t.off = t.off || new Set(), all = [...t.nodes, ...t.links], clear = () => { t.nodes = []; t.links = []; off.clear(); };
+  const tick = (x, ...text) => h('li', {}, h('label', {className: 'switch'}, h('input', {type: 'checkbox', checked: !off.has(x), onchange: e => { e.target.checked ? off.delete(x) : off.add(x); render(true); }}), h('span', {}, text)));
+  const left = all.filter(x => !off.has(x)).length;
   return h('div', {className: 'suggest'}, h('h3', {}, 'Add to your map?'), h('ul', {},
-    t.nodes.map(n => h('li', {}, h('p', {}, h('b', {}, n.name), ` · ${S.kinds.find(k => k.id === n.kind)?.name.toLowerCase() || ''}`, n.quote && h('q', {}, n.quote)),
-      choice(() => save(() => keepNode(n)), () => { t.nodes = t.nodes.filter(o => o !== n); t.links = t.links.filter(l => !same(l.from, n.name) && !same(l.to, n.name)); render(true); }, n.name))),
-    t.links.map(l => h('li', {}, h('p', {}, h('b', {}, l.from), ` ${l.how} `, h('b', {}, l.to)),
-      choice(() => save(() => keepLink(l)), () => { t.links = t.links.filter(o => o !== l); render(true); }, `${l.from} ${l.how} ${l.to}`)))),
-  t.nodes.length + t.links.length > 1 && btn('Keep all', () => save(async () => { for (const n of [...t.nodes]) await keepNode(n); for (const l of [...t.links]) await keepLink(l); }), 'second'));
+    t.nodes.map(n => tick(n, h('b', {}, n.name), S.kinds.length > 1 && ` · ${S.kinds.find(k => k.id === n.kind)?.name.toLowerCase() || ''}`, n.quote && h('q', {}, n.quote))),
+    t.links.map(l => tick(l, h('b', {}, l.from), ` ${l.how} `, h('b', {}, l.to)))),
+  h('div', {className: 'row'}, btn(left ? `Add ${left}` : 'Add', () => save(async () => { for (const n of t.nodes.filter(n => !off.has(n))) await keepNode(n); for (const l of t.links.filter(l => !off.has(l))) await keepLink(l); clear(); }), '', {disabled: !left}), btn('Skip', () => { clear(); render(true); }, 'quiet')));
 }
 function talkBody(id) {
   const n = nodeOf(id), key = `talk${id || ''}`, t = talkOf(id), late = t.waiting && Date.now() - t.since > 12000;
@@ -306,12 +301,7 @@ function answersPage() {
     area('answer', {id: 'answer', className: 'gap', maxLength: 8000, 'aria-label': 'Your answer', placeholder: 'Your answer'}),
     h('div', {className: 'row'}, h('button', {}, 'Save answer'), S.map.questions.length > 0 && btn('Another question', () => { delete drafts.own; asked = nextQuestion(); render(true); }, 'quiet'), !own && btn('Write my own', () => { drafts.own = ''; render(true); $('#question').focus(); }, 'quiet'))),
     S.answers.length > 0 && h('h3', {}, count(S.answers.length, 'answer') + ' so far'),
-    h('ul', {className: 'thoughts'}, [...S.answers].reverse().map(a => {
-      const edit = `answer${a.id}`;
-      if (edit in drafts) return h('li', {}, h('form', {onsubmit: e => { e.preventDefault(); save(async () => { await call('PATCH', `/api/answer/${a.id}`, {text: drafts[edit]}); delete drafts[edit]; }); }}, h('b', {}, a.question), area(edit, {maxLength: 8000, required: true, 'aria-label': 'Change this answer'}), h('div', {className: 'row'}, h('button', {}, 'Save'), btn('Cancel', () => { delete drafts[edit]; render(true); }, 'quiet'))));
-      return h('li', {}, h('b', {}, a.question), h('p', {}, a.text), h('div', {className: 'row acts'}, btn('Edit', () => { drafts[edit] = a.text; render(true); }, 'quiet'),
-        btn(a.private ? 'Private ✓' : 'Make private', () => save(() => call('PATCH', `/api/answer/${a.id}`, {private: !a.private})), 'quiet', {'aria-pressed': String(a.private), title: 'Private answers are only used in chats with you'}), btn('Delete', () => remove('answer', a.id, 'Delete this answer?'), 'quiet')));
-    }))];
+    h('ul', {className: 'thoughts'}, [...S.answers].reverse().map(a => h('li', {}, h('b', {}, a.question), written('answer', a, 8000))))];
 }
 
 // ---- this map's set-up ----
@@ -322,6 +312,9 @@ function editable(table, row, fields, text, actions) {  // a row that turns into
   const edit = btn('Edit', () => { drafts[key] = Object.fromEntries(fields.map(([k]) => [k, row[k]])); render(true); }, 'quiet', {'aria-label': `Edit ${row.name}`});
   return h('li', {className: 'line'}, h('p', {}, h('b', {}, row.name), h('span', {className: 'soft small'}, text)), h('div', {className: 'row'}, actions(edit)));
 }
+// A form that stays out of the way until it's wanted
+const opener = (d, text, focus, cls = 'second') => !d.open && btn(text, () => { d.open = true; render(true); $(focus)?.focus(); }, cls);
+const closer = d => btn('Cancel', () => { d.open = false; render(true); }, 'quiet');
 function setupPage() {
   const m = S.map, set = data => save(() => call('PATCH', `/api/map/${m.id}`, data)), gone = S.sliders.filter(s => s.hidden);
   const d = drafts.slider = drafts.slider || {name: '', low: '', high: '', both: false}, k = drafts.kind = drafts.kind || {name: '', about: ''};
@@ -331,17 +324,17 @@ function setupPage() {
   const used = s => S.nodes.filter(n => s.id in n.ratings).length, slider = s => editable('slider', s, [['name', 'Name', 40, true], ['low', 'Low end', 30, true], ['high', 'High end', 30, true]], `${s.low} to ${s.high}${used(s) ? ` · ${count(used(s), 'rating')}` : ''}`, edit => s.hidden
     ? [btn('Bring back', () => save(() => call('PATCH', `/api/slider/${s.id}`, {hidden: false})), 'quiet', {'aria-label': `Bring back ${s.name}`}), btn('Delete', () => remove('slider', s.id, `Delete “${s.name}” for good, with its ${count(used(s), 'rating')}?`), 'quiet', {'aria-label': `Delete ${s.name} for good`})]
     : [edit, btn('Remove', () => save(() => call('PATCH', `/api/slider/${s.id}`, {hidden: true})), 'quiet', {'aria-label': `Remove ${s.name}`})]);
-  return [h('h2', {}, `Set up “${m.name}”`),
+  return [h('h2', {}, 'Edit this map'),
     h('label', {htmlFor: 'map-name'}, 'Name'), h('input', {id: 'map-name', value: m.name, maxLength: 60, onchange: e => set({name: e.target.value}).then(ok => { if (!ok) e.target.value = m.name; })}),
     h('label', {htmlFor: 'purpose', className: 'gap'}, 'What it’s for'), h('textarea', {id: 'purpose', value: m.purpose, maxLength: 1000, placeholder: 'What is this map about, and what should its chatbot do with it?', onchange: async e => { if (await set({purpose: e.target.value})) toast('Saved.'); }}), h('p', {className: 'soft small'}, 'The helper follows this, and the chatbot will too.'),
     h('h3', {}, 'Sliders'), h('p', {className: 'soft'}, 'Every node on this map gets these. Removing one keeps its ratings, so you can bring it back.'), h('ul', {className: 'sliders'}, sliders().map(slider)),
-    h('form', {className: 'box', onsubmit: e => { e.preventDefault(); save(async () => { await call('POST', '/api/slider', {...d, map: here}); delete drafts.slider; }, '#slider-name'); }}, h('label', {htmlFor: 'slider-name'}, 'New slider'), text(d, 'name', {id: 'slider-name', required: true, maxLength: 40, placeholder: 'Such as Nostalgia or Cost'}),
+    opener(d, 'Add a slider', '#slider-name') || h('form', {className: 'box', onsubmit: e => { e.preventDefault(); save(async () => { await call('POST', '/api/slider', {...d, map: here}); delete drafts.slider; }, '#slider-name'); }}, h('label', {htmlFor: 'slider-name'}, 'Name'), text(d, 'name', {id: 'slider-name', required: true, maxLength: 40, placeholder: 'Such as Nostalgia or Cost'}),
       h('div', {className: 'row'}, text(d, 'low', {id: 'slider-low', required: true, maxLength: 30, placeholder: 'Low end', 'aria-label': 'Word for the low end'}), text(d, 'high', {id: 'slider-high', required: true, maxLength: 30, placeholder: 'High end', 'aria-label': 'Word for the high end'})),
-      h('label', {className: 'switch'}, h('input', {type: 'checkbox', id: 'slider-both', checked: d.both, onchange: e => d.both = e.target.checked}), 'Neutral in the middle, like hate to love'), h('button', {}, 'Add slider')),
+      h('label', {className: 'switch'}, h('input', {type: 'checkbox', id: 'slider-both', checked: d.both, onchange: e => d.both = e.target.checked}), 'Neutral in the middle, like hate to love'), h('div', {className: 'row'}, h('button', {}, 'Add slider'), closer(d))),
     gone.length > 0 && [h('h4', {}, 'Removed'), h('ul', {className: 'sliders'}, gone.map(slider))],
     h('div', {className: 'pair'}, pick('colour', 'Colour on the map'), pick('size', 'Size on the map')),
     h('h3', {}, 'Kinds of nodes'), h('p', {className: 'soft'}, 'Each kind has its own shape. Saying what counts helps the helper choose.'), h('ul', {className: 'sliders'}, S.kinds.map(x => editable('kind', x, [['name', 'Name', 30, true], ['about', 'What counts (optional)', 300]], x.about || 'No description', edit => [edit, S.kinds.length > 1 && btn('Delete', () => remove('kind', x.id, `Delete the kind “${x.name}”?`), 'quiet', {'aria-label': `Delete ${x.name}`})]))),
-    S.kinds.length < 6 && h('form', {className: 'box', onsubmit: e => { e.preventDefault(); save(async () => { await call('POST', '/api/kind', {...k, map: here}); delete drafts.kind; }, '#kind-name'); }}, h('label', {htmlFor: 'kind-name'}, 'New kind'), text(k, 'name', {id: 'kind-name', required: true, maxLength: 30, placeholder: 'Such as Person or Recipe'}), text(k, 'about', {id: 'kind-about', maxLength: 300, placeholder: 'What counts (optional)', 'aria-label': 'What counts'}), h('button', {}, 'Add kind')),
+    S.kinds.length < 6 && (opener(k, 'Add a kind', '#kind-name') || h('form', {className: 'box', onsubmit: e => { e.preventDefault(); save(async () => { await call('POST', '/api/kind', {...k, map: here}); delete drafts.kind; }, '#kind-name'); }}, h('label', {htmlFor: 'kind-name'}, 'Name'), text(k, 'name', {id: 'kind-name', required: true, maxLength: 30, placeholder: 'Such as Person or Recipe'}), text(k, 'about', {id: 'kind-about', maxLength: 300, placeholder: 'What counts (optional)', 'aria-label': 'What counts'}), h('div', {className: 'row'}, h('button', {}, 'Add kind'), closer(k)))),
     lines('hows', 'Link words', 'How nodes can relate, one on each line. You can always use other words on a link.'), lines('questions', 'Questions', 'What the Answers page asks, one on each line.'),
     h('div', {className: 'end'}, btn('Delete this map', () => remove('map', m.id, `Delete “${m.name}” with all ${count(S.nodes.length, 'node')}, its links, thoughts and answers? This can’t be undone.`, '#maps'), 'danger'))];
 }
@@ -350,13 +343,12 @@ function setupPage() {
 function mapsPage() {
   const d = drafts.map = drafts.map || {name: '', start: A.starts[0]?.id};
   return [A.maps.length > 0 && [h('h2', {}, 'Your maps'), h('ul', {className: 'nodes'}, A.maps.map(m => h('li', {}, h('a', {href: '#map', 'aria-current': m.id === here && 'true', onclick: e => { e.preventDefault(); openMap(m.id); }}, h('span', {}, h('b', {}, m.name), h('span', {className: 'soft small'}, [count(m.nodes, 'node'), m.purpose].filter(Boolean).join(' · ')))))))],
-    h('h2', {className: 'gap'}, A.maps.length ? 'New map' : 'What’s your first map about?'),
-    h('form', {onsubmit: async e => { e.preventDefault(); try { const {id} = await call('POST', '/api/map', d); delete drafts.map; await openMap(id); } catch (x) { toast(x.message); } }},
+    A.maps.length && !d.open ? h('div', {className: 'gap'}, opener(d, 'New map', '#new-map', '')) : [h('h2', {className: 'gap'}, A.maps.length ? 'New map' : 'What’s your first map about?'), h('form', {onsubmit: async e => { e.preventDefault(); try { const {id} = await call('POST', '/api/map', d); delete drafts.map; await openMap(id); } catch (x) { toast(x.message); } }},
       h('label', {htmlFor: 'new-map'}, 'Name'), h('input', {id: 'new-map', value: d.name, required: true, maxLength: 60, autocomplete: 'off', placeholder: 'Such as Me, Home brewing or New kitchen', oninput: e => d.name = e.target.value}),
       h('fieldset', {}, h('legend', {}, 'Start from'), A.starts.map(s => h('label', {className: 'start-from'}, h('input', {type: 'radio', name: 'start', value: s.id, checked: s.id === d.start, onchange: () => d.start = s.id}), h('span', {}, h('b', {}, s.name), h('span', {className: 'soft small'}, `${s.kinds.join(', ')}${s.sliders.length ? `. Sliders: ${s.sliders.join(', ')}` : '. No sliders'}`))))),
-      h('p', {className: 'soft small'}, 'You can change all of it later in Set-up.'), h('button', {}, 'Make map'))];
+      h('p', {className: 'soft small'}, 'You can change all of it later with Edit map.'), h('div', {className: 'row'}, h('button', {}, 'Make map'), A.maps.length > 0 && closer(d)))]];
 }
-const menuPage = () => [h('h2', {}, S.map?.name || 'Menu'), h('ul', {className: 'nodes'}, [['#fill', 'Needs filling in', `${todo().length || 'Nothing'} to do`], ['#talk', 'Talk', 'The helper asks, you answer'], ['#answers', 'Answers', 'Show how you’d answer'], ['#setup', 'Set-up', 'Sliders, kinds, link words and questions'], ['#maps', 'Other maps', 'Open another one, or make one'], ['#options', 'Settings', 'Password, download, sign out']].map(([to, name, about]) => h('li', {}, h('a', {href: to}, h('span', {}, h('b', {}, name), h('span', {className: 'soft small'}, about))))))];
+const menuPage = () => [h('ul', {className: 'nodes'}, [['#talk', 'Talk', 'The helper asks, you answer'], ['#answers', 'Answers', 'Show how you’d answer'], ['#setup', 'Edit map', 'Sliders, kinds, link words and questions'], ['#maps', 'Other maps', 'Open another one, or make one'], ['#options', 'Settings', 'Password, download, sign out']].map(([to, name, about]) => h('li', {}, h('a', {href: to}, h('span', {}, h('b', {}, name), h('span', {className: 'soft small'}, about))))))];
 function settingsPage() {
   const f = (id, label, mode) => [h('label', {htmlFor: id, className: 'gap'}, label), h('input', {id, type: 'password', required: true, autocomplete: mode, minLength: mode === 'new-password' ? 10 : undefined})];
   return [h('h2', {}, 'Settings'), h('h3', {}, 'AI helper'), h('p', {}, A.helper ? 'It uses your own models at home: the gaming PC’s fast writer if it’s in AI mode, otherwise Quick on the server.' : 'No AI is connected, so Talk asks standard questions.'),
@@ -373,13 +365,13 @@ function quickLinks(n) {  // the likeliest links, ready to tap
   const linked = new Set(linksOf(n.id).flatMap(l => [l.a, l.b])), degree = o => linksOf(o.id).length, out = [], [first, second] = S.map.hows, kept = card.made || [];
   const others = S.nodes.filter(o => o.id !== n.id && !linked.has(o.id)), goal = first && kindFor(first), top = others.filter(o => o.kind === goal).sort((a, b) => degree(b) - degree(a));
   if (first) top.slice(0, 2).forEach(o => out.push({how: first, to: o}));
-  if (second) others.filter(o => !out.some(x => x.to === o)).sort((a, b) => b.changed - a.changed).slice(0, 2).forEach(o => out.push({how: second, to: o}));
-  return h('div', {className: 'chips slide'}, kept.map(({id, text}) => btn(text, () => save(async () => { await call('DELETE', `/api/link/${id}`); card.made = kept.filter(k => k.id !== id); }), 'chip', {'aria-pressed': 'true'})),
-    out.map(({how, to}) => btn(`${how} ${to.name}`, () => save(async () => { const {id} = await call('POST', '/api/link', {a: n.id, b: to.id, how}); card.made = [...kept, {id, text: `${how} ${to.name}`}]; }), 'chip', {'aria-pressed': 'false'})));
+  if (second) others.filter(o => !out.some(x => x.to === o)).sort((a, b) => b.changed - a.changed).slice(0, 1).forEach(o => out.push({how: second, to: o}));
+  return (kept.length > 0 || out.length > 0) && [h('p', {className: 'soft small hint'}, 'Tap to link'), h('div', {className: 'chips slide'}, kept.map(({id, text}) => btn(text, () => save(async () => { await call('DELETE', `/api/link/${id}`); card.made = kept.filter(k => k.id !== id); }), 'chip', {'aria-pressed': 'true'})),
+    out.map(({how, to}) => btn(`${how} ${to.name}`, () => save(async () => { const {id} = await call('POST', '/api/link', {a: n.id, b: to.id, how}); card.made = [...kept, {id, text: `${how} ${to.name}`}]; }), 'chip', {'aria-pressed': 'false'})))];
 }
 async function closeCard() {  // what was typed is saved first
-  const c = card, key = `node${c?.id}`, text = c?.type === 'node' ? drafts[key] : '';
-  if (text?.trim() && !await save(async () => { await think('node', c.id, text); delete drafts[key]; })) return false;
+  const c = card, key = `${c?.type}${c?.id}`, text = drafts[key];
+  if (text?.trim() && !await save(async () => { await think(c.type, c.id, text); delete drafts[key]; })) return false;
   if (card === c) card = null;
   render(true); return true;
 }
@@ -390,9 +382,10 @@ function cardBody() {
     const n = nodeOf(c.id), all = sliders(), few = phone.matches ? all.slice(0, 1) : all, notes = thoughtsOf(n.id);
     return [h('div', {className: 'top'}, h('h2', {}, n.name), close), few.map(s => rating(n, s)),
       notes.slice(-1).map(t => h('p', {className: 'note-line'}, t.text)), area(`node${n.id}`, {id: `node${n.id}`, className: 'short', 'aria-label': 'Your thought', placeholder: notes.length ? 'Another thought' : 'Why? One line is plenty'}), quickLinks(n),
-      h('div', {className: 'foot'}, h('a', {href: `#node-${n.id}`}, phone.matches ? 'All sliders and links' : 'Open in Write'), btn('Done', closeCard))];
+      h('div', {className: 'foot'}, h('a', {href: `#node-${n.id}`}, phone.matches ? 'More about it' : 'Open in Write'), btn('Done', closeCard))];
   }
-  if (c.type === 'link') { const l = S.links.find(l => l.id === c.id); return [h('div', {className: 'top'}, says(l), close), linkInside(l)]; }
+  if (c.type === 'link') { const l = S.links.find(l => l.id === c.id); return [h('div', {className: 'top'}, says(l), close), thoughtList('link', l.id), area(`link${l.id}`, {id: `link${l.id}`, className: 'short', 'aria-label': 'Your thought', placeholder: 'Why do these two go together?'}), privacy('link', l, 'this link'),
+    h('div', {className: 'foot'}, btn('Delete link', () => remove('link', l.id, 'Delete this link and its thoughts? Both nodes stay.'), 'quiet start'), btn('Done', closeCard))]; }
   const from = nodeOf(c.from), to = nodeOf(c.to);  // a new node, a new link, or both
   const name = !to && h('input', {id: 'card-name', value: c.name || '', required: true, maxLength: 80, autocomplete: 'off', list: from ? 'names' : undefined, placeholder: 'Name', 'aria-label': 'Name', oninput: e => c.name = e.target.value});
   return [h('div', {className: 'top'}, h('h2', {}, to ? 'New link' : from ? 'New node, linked' : 'New node'), close), h('form', {onsubmit: async e => {
@@ -411,16 +404,17 @@ function cardBody() {
   h('div', {className: 'foot'}, h('span', {}), h('button', {}, to ? 'Add link' : 'Add to map')))];
 }
 function placeCard() {  // beside its node, and never off the map
-  if (!card || phone.matches || cardBox.hidden) { cardBox.style.left = cardBox.style.top = ''; return; }
-  const l = card.type === 'link' && S.links.find(l => l.id === card.id), ends = l && [map.outside(l.a), map.outside(l.b)], v = map.view;
-  const at = ends ? {x: (ends[0].x + ends[1].x) / 2, y: (ends[0].y + ends[1].y) / 2, r: 0} : map.outside(card.type === 'node' ? card.id : card.to) || {x: card.x * v.k + v.x, y: card.y * v.k + v.y, r: 0};
+  const docked = card && card.type !== 'new' && !phone.matches;
+  cardBox.classList.toggle('docked', !!docked);
+  if (!card || docked || phone.matches || cardBox.hidden) { cardBox.style.left = cardBox.style.top = ''; return; }
+  const v = map.view, at = map.outside(card.to) || {x: card.x * v.k + v.x, y: card.y * v.k + v.y, r: 0};
   const w = cardBox.offsetWidth, tall = cardBox.offsetHeight, right = at.x + at.r + 34;
   cardBox.style.left = `${Math.max(8, Math.min(map.w - w - 8, right + w + 8 > map.w ? at.x - at.r - 24 - w : right))}px`;
   cardBox.style.top = `${Math.max(8, Math.min(map.h - tall - 8, at.y - 80))}px`;
 }
 
 // ---- pages ----
-const PAGES = {map: () => [], list: () => phone.matches ? nodeList() : [h('p', {className: 'soft'}, S.nodes.length ? 'Pick a node on the left, or add one at the top.' : 'Add your first node at the top.')], fill: fillPage, node: nodePage, talk: talkPage, answers: answersPage, setup: setupPage, maps: mapsPage, menu: menuPage, options: settingsPage};
+const PAGES = {map: () => [], list: () => phone.matches ? nodeList() : [h('p', {className: 'soft'}, 'Add your first node at the top.')], fill: () => phone.matches ? nodeList() : [h('p', {className: 'soft'}, 'Nothing needs filling in.')], node: nodePage, talk: talkPage, answers: answersPage, setup: setupPage, maps: mapsPage, menu: menuPage, options: settingsPage};
 function route() {
   const [page = '', id] = location.hash.slice(1).split('-');
   return {page: !S.map && page !== 'options' ? 'maps' : page in PAGES ? page : 'map', id: id ? +id : null};
@@ -428,15 +422,22 @@ function route() {
 let shown = '';
 function swap(box, kids) { const top = box.scrollTop; box.replaceChildren(...kids.flat(3).filter(Boolean)); box.scrollTop = top; }
 function render(stay) {
-  const {page, id} = route(), now = `${here}${page}${id}`, kept = stay && now === shown, focus = kept && document.activeElement?.id, n = page === 'node' && nodeOf(id);
+  let {page, id} = route();
+  if (page === 'fill' || page === 'list') {  // one list, all of it or only what needs more. On a computer a node is always open beside it
+    only = page === 'fill';
+    const rows = only ? todo() : S.nodes, open = card?.type === 'node' ? card.id : last, pick = rows.find(n => n.id === open) || (only ? rows[0] : [...rows].sort((a, b) => b.changed - a.changed)[0]);
+    if (!phone.matches && pick) { page = 'node'; id = pick.id; history.replaceState(null, '', `#node-${id}`); }
+  }
+  if (page === 'node') last = id;
+  const now = `${here}${page}${id}`, kept = stay && now === shown, focus = kept && document.activeElement?.id, n = page === 'node' && nodeOf(id);
   if (!kept && page !== 'map') card = null;
   if (card && (card.type === 'node' ? !nodeOf(card.id) : card.type === 'link' ? !S.links.some(l => l.id === card.id) : false)) card = null;
-  const view = page === 'map' ? 'map' : page === 'list' || page === 'node' ? 'write' : 'page';
+  const view = page === 'map' ? 'map' : page === 'list' || page === 'fill' || page === 'node' ? 'write' : 'page';
   document.body.className = `${view} on-${page}`;
   $('#which').textContent = S.map?.name || 'Mind map'; document.title = S.map ? `${S.map.name} · Mind map` : 'Mind map';
   $('#names').replaceChildren(...S.nodes.map(o => h('option', {value: o.name})));
-  for (const a of document.querySelectorAll('header nav a')) a.setAttribute('aria-current', a.hash === `#${page}` || (page === 'node' && a.hash === '#list') || (phone.matches && view === 'page' && a.hash === '#menu') ? 'page' : 'false');
-  const left = todo().length, t = $('#todo'); t.textContent = `${left} to fill in`; t.hidden = !left;
+  for (const a of document.querySelectorAll('header nav a')) a.setAttribute('aria-current', a.hash === `#${page}` || ((page === 'node' || page === 'fill') && a.hash === '#list') || (phone.matches && view === 'page' && page !== 'maps' && a.hash === '#menu') ? 'page' : 'false');
+  const left = todo().length, t = $('#todo'); t.textContent = `${left} to fill in`; t.hidden = !left || !!card;
   $('#empty').hidden = S.nodes.length > 0 || !!card;
   $('#tidy').hidden = !S.nodes.some(o => o.x !== null);
   const colour = sliders().find(s => s.id === S.map?.colour), key = (cls, shape, text) => h('span', {}, mark({tone: {like: 1, dislike: -1, neutral: 0}[cls] ?? null, shape}), text);
@@ -447,7 +448,8 @@ function render(stay) {
   swap(rail, rail.hidden ? [] : railPage(n)); if (!kept) rail.scrollTop = 0;
   cardBox.hidden = !card; swap(cardBox, card ? cardBody() : []);
   if (focus) document.getElementById(focus)?.focus({preventScroll: true});
-  map.covered = card && phone.matches ? cardBox.offsetHeight : 0;
+  placeCard(); map.covered = card && phone.matches ? cardBox.offsetHeight : 0; map.coveredX = cardBox.classList.contains('docked') ? cardBox.offsetWidth + 20 : 0;
+  map.line = card?.type === 'link' ? card.id : null; map.draw();
   map.select(card ? (card.type === 'node' ? card.id : card.from ?? null) : null);
   placeCard(); shown = now;
 }
@@ -460,7 +462,7 @@ const map = new MindMap($('canvas'), {
 });
 $('#bigger').onclick = () => map.zoom(1.35); $('#smaller').onclick = () => map.zoom(1 / 1.35); $('#fit').onclick = () => map.fit();
 $('#tidy').onclick = () => save(async () => { await call('POST', `/api/map/${here}/tidy`); map.points = new Map(); map.fitted = false; });
-bar.addEventListener('input', () => { if (document.body.classList.contains('write')) { const box = phone.matches ? panel : side; if (!phone.matches || route().page === 'list') swap(box, nodeList()); } });
+bar.addEventListener('input', () => { if (document.body.classList.contains('write')) { const box = phone.matches ? panel : side; if (!phone.matches || ['list', 'fill'].includes(route().page)) swap(box, nodeList()); } });
 $('#bar').addEventListener('submit', async e => {
   e.preventDefault(); const name = bar.value.trim(); if (!name || !S.map) return;
   if (card && !await closeCard()) return;

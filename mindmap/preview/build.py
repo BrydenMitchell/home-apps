@@ -7,9 +7,9 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
 read = lambda name: (ROOT / name).read_text()
 css = read("static/style.css").replace("url(font.woff2)", "url(data:font/woff2;base64," + base64.b64encode((ROOT / "static/font.woff2").read_bytes()).decode() + ")")
-css += "\n:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}\n.note{margin:0;padding:6px 24px;background:var(--hover);font-size:15px}\n"
+css += "\n:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}\n.note{margin:0;padding:5px 18px;background:var(--hover);font-size:15px}\n"
 page = re.search(r"<!-- page -->(.*)<!-- /page -->", read("templates/home.html"), re.S)[1]
-page = page.replace("</header>", '</header>\n<p class="note">Preview with made-up maps. Nothing is kept, and the helper is a stand-in, not your AI.</p>', 1)
+page = page.replace("</header>", '</header>\n<p class="note">Preview with made-up maps. Nothing is kept.</p>', 1)
 Path(sys.argv[1]).write_text(f"""<!DOCTYPE html>
 <html lang="en">
 <head>
