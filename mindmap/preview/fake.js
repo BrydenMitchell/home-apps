@@ -48,7 +48,7 @@
   ]);
 
   function pretend({map, node, turns}) {
-    const n = get('node', node), said = turns.at(-1)?.who === 'you' ? turns.at(-1).text : '', out = {state: 'done', nodes: [], links: []}, [how, like] = get('map', map).hows;
+    const n = get('node', node), said = turns.at(-1)?.who === 'you' ? turns.at(-1).text : '', out = {state: 'done', nodes: [], links: []}, [how, like] = get('map', map).hows.map(w => w.split(': ')[0]);
     const why = said.match(/\b(?:because|since)\b\s+(?:of\s+)?([^.,;!?\n]{3,60})/i);
     if (why) {
       const name = why[1].trim().replace(/^./, c => c.toUpperCase());
@@ -69,7 +69,7 @@
   }
   window.previewCall = async (method, path, data) => {
     const [, , table, id, more] = path.split('/'), number = +id;
-    if (table === 'maps') return {maps: D.maps.map(m => ({id: m.id, name: m.name, purpose: m.purpose, nodes: of('node', m.id).length})), starts: starts.map(s => ({...s, kinds: s.kinds.map(k => k[0]), sliders: s.sliders.map(k => k[0])})), helper: true};
+    if (table === 'maps') return {maps: D.maps.map(m => ({id: m.id, name: m.name, purpose: m.purpose, nodes: of('node', m.id).length})), starts: starts.map(s => ({...s, sliders: s.sliders.map(k => k[0])})), helper: true};
     if (table === 'map' && method === 'GET') {
       const nodes = of('node', number), links = D.links.filter(l => nodes.some(n => n.id === l.a));
       return structuredClone({map: get('map', number), kinds: of('kind', number), sliders: of('slider', number), nodes, answers: of('answer', number), links, thoughts: D.thoughts.filter(t => t.node ? nodes.some(n => n.id === t.node) : links.some(l => l.id === t.link))});

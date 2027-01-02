@@ -118,7 +118,10 @@ def test_maps_are_separate(page, m):
     assert page.patch(f"/api/map/{other}", json={"size": mine["sliders"][0]["id"]}).status_code == 400
     assert page.post("/api/node", json={"name": "No map"}).status_code == 400
     assert page.patch(f"/api/map/{other}", json={"name": "Veg", "hows": [" prevents ", "", "prevents", "causes"], "questions": []}).status_code == 200
-    assert see(page, other)["map"]["hows"] == ["prevents", "causes"]
+    assert see(page, other)["map"]["hows"] == ["prevents: The first stops the second from happening", "causes"], "a familiar word gets its usual meaning"
+    assert page.patch(f"/api/map/{other}", json={"hows": ["prevents: My own meaning"]}).status_code == 200
+    assert see(page, other)["map"]["hows"] == ["prevents: My own meaning"]
+    assert page.patch(f"/api/map/{other}", json={"hows": ["x" * 41 + ": too long a word"]}).status_code == 400
     add(page, "answer", map=m, question="Why?", text="So.")
     assert page.delete(f"/api/map/{m}").status_code == 200
     assert [x["name"] for x in page.get("/api/maps").json["maps"]] == ["Veg"] and page.get(f"/api/map/{m}").status_code == 400
@@ -256,6 +259,7 @@ def test_helper(tmp_path, monkeypatch, ai):
     assert len(see(page, m)["nodes"]) == 2, "the helper saves nothing"
     sent, key = ai.seen[-1]
     assert "To test {braces}" in sent["messages"][0]["content"] and "Opinion: A view they hold" in sent["messages"][0]["content"]
+    assert "- part of (The first belongs inside" in sent["messages"][0]["content"]
     assert key == "Bearer made-up-key" and [m["role"] for m in sent["messages"]] == ["system", "user", "assistant", "user"]
     # The PC was away, so it isn't tried again right after
     talk(page, map=m, node=None, turns=[])

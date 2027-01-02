@@ -46,7 +46,7 @@ function look(n) {  // what the map shows of a node: its colour, size and shape
 async function load() {
   A = await call('GET', '/api/maps');
   if (!A.maps.some(m => m.id === here)) here = A.maps[0]?.id ?? null;
-  if (here) S = await call('GET', `/api/map/${here}`); else S = {map: null, kinds: [], sliders: [], nodes: [], links: [], thoughts: [], answers: []};
+  if (here) { S = await call('GET', `/api/map/${here}`); S.words = S.map.hows; S.map.hows = S.words.map(w => w.split(': ')[0]); } else S = {map: null, kinds: [], sliders: [], nodes: [], links: [], thoughts: [], answers: []};
   S.near = new Map(S.nodes.map(n => [n.id, {thoughts: [], links: []}]));
   for (const t of S.thoughts) if (t.node) S.near.get(t.node).thoughts.push(t);
   for (const l of S.links) { S.near.get(l.a).links.push(l); S.near.get(l.b).links.push(l); }
@@ -151,12 +151,14 @@ function thinkForm(place, id, label, hint, shown = true) {
     shown && h('label', {htmlFor: key}, label), area(key, {id: key, 'aria-label': label, placeholder: hint}), h('div', {className: 'row'}, h('button', {}, 'Save')));
 }
 // Chips to choose how two nodes relate. d.how is the choice, or 'own' with the words in d.own
-function howChips(d) {
+const meaning = how => how === 'own' ? 'Anything short that reads well between the two names, such as “got me into”' : (S.words.find(w => same(w.split(': ')[0], how)) || '').split(': ').slice(1).join(': ');
+function howChips(d, onpick) {
+  const means = h('p', {className: 'soft small means', 'aria-live': 'polite'}, meaning(d.how));
   const own = h('input', {id: 'own', value: d.own || '', maxLength: 40, placeholder: 'In your own words', 'aria-label': 'How they relate, in your own words', hidden: d.how !== 'own', oninput: e => d.own = e.target.value});
   return [h('div', {className: 'chips', role: 'group', 'aria-label': 'How they relate'}, [...S.map.hows, 'own'].map(w => btn(w === 'own' ? 'own words…' : w, e => {
-    d.how = w; own.hidden = w !== 'own'; if (w === 'own') own.focus();
+    d.how = w; means.textContent = meaning(w); onpick?.(); own.hidden = w !== 'own'; if (w === 'own') own.focus();
     for (const b of e.target.parentNode.children) b.setAttribute('aria-pressed', String(b === e.target));
-  }, 'chip', {'aria-pressed': String(d.how === w)}))), own];
+  }, 'chip', {'aria-pressed': String(d.how === w)}))), means, own];
 }
 const howOf = d => (d.how === 'own' ? d.own || '' : d.how).trim();
 // A new node at the end of a link gets the kind that this link word usually leads to
@@ -201,7 +203,8 @@ function field(n, name, el) {
   return el;
 }
 const nameField = n => field(n, 'name', h('input', {className: 'name', id: 'name', value: n.name, maxLength: 80, 'aria-label': 'Name', autocomplete: 'off', onkeydown: e => { if (e.key === 'Enter') e.target.blur(); }}));
-const kindField = n => S.kinds.length > 1 && [h('label', {htmlFor: 'kind'}, 'Kind'), h('select', {id: 'kind', onchange: e => save(() => call('PATCH', `/api/node/${n.id}`, {kind: +e.target.value}))}, S.kinds.map(k => h('option', {value: k.id, selected: k.id === n.kind}, k.name)))];
+const toKinds = () => h('a', {href: '#setup', className: 'small more', onclick: () => setTimeout(() => $('#kinds')?.scrollIntoView(), 60)}, S.kinds.length > 1 ? 'Change kinds' : 'Add other kinds');
+const kindField = n => [h('label', {htmlFor: 'kind'}, 'Kind'), h('select', {id: 'kind', onchange: e => save(() => call('PATCH', `/api/node/${n.id}`, {kind: +e.target.value}))}, S.kinds.map(k => h('option', {value: k.id, selected: k.id === n.kind}, k.name))), h('p', {className: 'soft small'}, S.kinds.find(k => k.id === n.kind)?.about), toKinds()];
 const rates = n => [sliders().map(s => rating(n, s)), h('a', {href: '#setup', className: 'small more'}, 'Change sliders')];
 const ending = n => h('div', {className: 'end'}, privacy('node', n, 'this node'), btn('Delete node', () => remove('node', n.id, `Delete “${n.name}”, with ${count(thoughtsOf(n.id).length, 'thought')} and ${count(linksOf(n.id).length, 'link')}?`, '#list'), 'danger'));
 function writing(n) {
@@ -319,11 +322,12 @@ function setupPage() {
   const m = S.map, set = data => save(() => call('PATCH', `/api/map/${m.id}`, data)), gone = S.sliders.filter(s => s.hidden);
   const d = drafts.slider = drafts.slider || {name: '', low: '', high: '', both: false}, k = drafts.kind = drafts.kind || {name: '', about: ''};
   const text = (o, key, props) => h('input', {value: o[key], autocomplete: 'off', oninput: e => o[key] = e.target.value, ...props});
-  const lines = (key, label, hint) => [h('h3', {}, label), h('p', {className: 'soft'}, hint), h('textarea', {id: key, rows: Math.min(12, m[key].length + 1), value: m[key].join('\n'), 'aria-label': `${label}, one on each line`, onchange: async e => { if (await set({[key]: e.target.value.split('\n')})) toast('Saved.'); }})];
+  const lines = (key, label, hint) => [h('h3', {}, label), h('p', {className: 'soft'}, hint), h('textarea', {id: key, rows: Math.min(12, m[key].length + 1), value: (key === 'hows' ? S.words : m[key]).join('\n'), 'aria-label': `${label}, one on each line`, onchange: async e => { if (await set({[key]: e.target.value.split('\n')})) toast('Saved.'); }})];
   const pick = (key, label) => h('div', {}, h('label', {htmlFor: key}, label), h('select', {id: key, onchange: e => set({[key]: +e.target.value || null})}, h('option', {value: 0}, 'Nothing'), sliders().map(s => h('option', {value: s.id, selected: s.id === m[key]}, s.name))));
   const used = s => S.nodes.filter(n => s.id in n.ratings).length, slider = s => editable('slider', s, [['name', 'Name', 40, true], ['low', 'Low end', 30, true], ['high', 'High end', 30, true]], `${s.low} to ${s.high}${used(s) ? ` · ${count(used(s), 'rating')}` : ''}`, edit => s.hidden
     ? [btn('Bring back', () => save(() => call('PATCH', `/api/slider/${s.id}`, {hidden: false})), 'quiet', {'aria-label': `Bring back ${s.name}`}), btn('Delete', () => remove('slider', s.id, `Delete “${s.name}” for good, with its ${count(used(s), 'rating')}?`), 'quiet', {'aria-label': `Delete ${s.name} for good`})]
     : [edit, btn('Remove', () => save(() => call('PATCH', `/api/slider/${s.id}`, {hidden: true})), 'quiet', {'aria-label': `Remove ${s.name}`})]);
+  const sets = A.starts.filter(s => s.kinds.length > 1).map(s => s.kinds.filter(([name]) => !S.kinds.some(x => same(x.name, name)))).filter(set => set.length && set.length + S.kinds.length <= 6);
   return [h('h2', {}, 'Edit this map'),
     h('label', {htmlFor: 'map-name'}, 'Name'), h('input', {id: 'map-name', value: m.name, maxLength: 60, onchange: e => set({name: e.target.value}).then(ok => { if (!ok) e.target.value = m.name; })}),
     h('label', {htmlFor: 'purpose', className: 'gap'}, 'What it’s for'), h('textarea', {id: 'purpose', value: m.purpose, maxLength: 1000, placeholder: 'What is this map about, and what should its chatbot do with it?', onchange: async e => { if (await set({purpose: e.target.value})) toast('Saved.'); }}), h('p', {className: 'soft small'}, 'The helper follows this, and the chatbot will too.'),
@@ -333,9 +337,10 @@ function setupPage() {
       h('label', {className: 'switch'}, h('input', {type: 'checkbox', id: 'slider-both', checked: d.both, onchange: e => d.both = e.target.checked}), 'Neutral in the middle, like hate to love'), h('div', {className: 'row'}, h('button', {}, 'Add slider'), closer(d))),
     gone.length > 0 && [h('h4', {}, 'Removed'), h('ul', {className: 'sliders'}, gone.map(slider))],
     h('div', {className: 'pair'}, pick('colour', 'Colour on the map'), pick('size', 'Size on the map')),
-    h('h3', {}, 'Kinds of nodes'), h('p', {className: 'soft'}, 'Each kind has its own shape. Saying what counts helps the helper choose.'), h('ul', {className: 'sliders'}, S.kinds.map(x => editable('kind', x, [['name', 'Name', 30, true], ['about', 'What counts (optional)', 300]], x.about || 'No description', edit => [edit, S.kinds.length > 1 && btn('Delete', () => remove('kind', x.id, `Delete the kind “${x.name}”?`), 'quiet', {'aria-label': `Delete ${x.name}`})]))),
+    h('h3', {id: 'kinds'}, 'Kinds of nodes'), h('p', {className: 'soft'}, 'Each kind has its own shape. Choose a node’s kind when you add it, or later beside it. Saying what counts helps the helper choose.'), h('ul', {className: 'sliders'}, S.kinds.map(x => editable('kind', x, [['name', 'Name', 30, true], ['about', 'What counts (optional)', 300]], x.about || 'No description', edit => [edit, S.kinds.length > 1 && btn('Delete', () => remove('kind', x.id, `Delete the kind “${x.name}”?`), 'quiet', {'aria-label': `Delete ${x.name}`})]))),
     S.kinds.length < 6 && (opener(k, 'Add a kind', '#kind-name') || h('form', {className: 'box', onsubmit: e => { e.preventDefault(); save(async () => { await call('POST', '/api/kind', {...k, map: here}); delete drafts.kind; }, '#kind-name'); }}, h('label', {htmlFor: 'kind-name'}, 'Name'), text(k, 'name', {id: 'kind-name', required: true, maxLength: 30, placeholder: 'Such as Person or Recipe'}), text(k, 'about', {id: 'kind-about', maxLength: 300, placeholder: 'What counts (optional)', 'aria-label': 'What counts'}), h('div', {className: 'row'}, h('button', {}, 'Add kind'), closer(k)))),
-    lines('hows', 'Link words', 'How nodes can relate, one on each line. You can always use other words on a link.'), lines('questions', 'Questions', 'What the Answers page asks, one on each line.'),
+    sets.length > 0 && [h('p', {className: 'soft small gap'}, 'Or add a ready-made set. A kind you don’t use can be deleted.'), h('div', {className: 'chips'}, sets.map(set => btn(set.map(([name]) => name).join(', '), () => save(async () => { for (const [name, about] of set) await call('POST', '/api/kind', {map: here, name, about}); }), 'chip')))],
+    lines('hows', 'Link words', 'How two nodes can relate, one on each line: the word, a colon, then what it means. The first is the node you link from. You can always use other words on a link.'), lines('questions', 'Questions', 'What the Answers page asks, one on each line.'),
     h('div', {className: 'end'}, btn('Delete this map', () => remove('map', m.id, `Delete “${m.name}” with all ${count(S.nodes.length, 'node')}, its links, thoughts and answers? This can’t be undone.`, '#maps'), 'danger'))];
 }
 
@@ -345,7 +350,7 @@ function mapsPage() {
   return [A.maps.length > 0 && [h('h2', {}, 'Your maps'), h('ul', {className: 'nodes'}, A.maps.map(m => h('li', {}, h('a', {href: '#map', 'aria-current': m.id === here && 'true', onclick: e => { e.preventDefault(); openMap(m.id); }}, h('span', {}, h('b', {}, m.name), h('span', {className: 'soft small'}, [count(m.nodes, 'node'), m.purpose].filter(Boolean).join(' · ')))))))],
     A.maps.length && !d.open ? h('div', {className: 'gap'}, opener(d, 'New map', '#new-map', '')) : [h('h2', {className: 'gap'}, A.maps.length ? 'New map' : 'What’s your first map about?'), h('form', {onsubmit: async e => { e.preventDefault(); try { const {id} = await call('POST', '/api/map', d); delete drafts.map; await openMap(id); } catch (x) { toast(x.message); } }},
       h('label', {htmlFor: 'new-map'}, 'Name'), h('input', {id: 'new-map', value: d.name, required: true, maxLength: 60, autocomplete: 'off', placeholder: 'Such as Me, Home brewing or New kitchen', oninput: e => d.name = e.target.value}),
-      h('fieldset', {}, h('legend', {}, 'Start from'), A.starts.map(s => h('label', {className: 'start-from'}, h('input', {type: 'radio', name: 'start', value: s.id, checked: s.id === d.start, onchange: () => d.start = s.id}), h('span', {}, h('b', {}, s.name), h('span', {className: 'soft small'}, `${s.kinds.join(', ')}${s.sliders.length ? `. Sliders: ${s.sliders.join(', ')}` : '. No sliders'}`))))),
+      h('fieldset', {}, h('legend', {}, 'Start from'), A.starts.map(s => h('label', {className: 'start-from'}, h('input', {type: 'radio', name: 'start', value: s.id, checked: s.id === d.start, onchange: () => d.start = s.id}), h('span', {}, h('b', {}, s.name), h('span', {className: 'soft small'}, `${s.kinds.map(([name]) => name).join(', ')}${s.sliders.length ? `. Sliders: ${s.sliders.join(', ')}` : '. No sliders'}`))))),
       h('p', {className: 'soft small'}, 'You can change all of it later with Edit map.'), h('div', {className: 'row'}, h('button', {}, 'Make map'), A.maps.length > 0 && closer(d)))]];
 }
 const menuPage = () => [h('ul', {className: 'nodes'}, [['#talk', 'Talk', 'The helper asks, you answer'], ['#answers', 'Answers', 'Show how you’d answer'], ['#setup', 'Edit map', 'Sliders, kinds, link words and questions'], ['#maps', 'Other maps', 'Open another one, or make one'], ['#options', 'Settings', 'Password, download, sign out']].map(([to, name, about]) => h('li', {}, h('a', {href: to}, h('span', {}, h('b', {}, name), h('span', {className: 'soft small'}, about))))))];
@@ -384,23 +389,26 @@ function cardBody() {
       notes.slice(-1).map(t => h('p', {className: 'note-line'}, t.text)), area(`node${n.id}`, {id: `node${n.id}`, className: 'short', 'aria-label': 'Your thought', placeholder: notes.length ? 'Another thought' : 'Why? One line is plenty'}), quickLinks(n),
       h('div', {className: 'foot'}, h('a', {href: `#node-${n.id}`}, phone.matches ? 'More about it' : 'Open in Write'), btn('Done', closeCard))];
   }
-  if (c.type === 'link') { const l = S.links.find(l => l.id === c.id); return [h('div', {className: 'top'}, says(l), close), thoughtList('link', l.id), area(`link${l.id}`, {id: `link${l.id}`, className: 'short', 'aria-label': 'Your thought', placeholder: 'Why do these two go together?'}), privacy('link', l, 'this link'),
+  if (c.type === 'link') { const l = S.links.find(l => l.id === c.id); return [h('div', {className: 'top'}, says(l), close), h('p', {className: 'soft small means'}, meaning(l.how)), thoughtList('link', l.id), area(`link${l.id}`, {id: `link${l.id}`, className: 'short', 'aria-label': 'Your thought', placeholder: 'Why do these two go together?'}), privacy('link', l, 'this link'),
     h('div', {className: 'foot'}, btn('Delete link', () => remove('link', l.id, 'Delete this link and its thoughts? Both nodes stay.'), 'quiet start'), btn('Done', closeCard))]; }
   const from = nodeOf(c.from), to = nodeOf(c.to);  // a new node, a new link, or both
   const name = !to && h('input', {id: 'card-name', value: c.name || '', required: true, maxLength: 80, autocomplete: 'off', list: from ? 'names' : undefined, placeholder: 'Name', 'aria-label': 'Name', oninput: e => c.name = e.target.value});
+  const kind = !to && S.kinds.length > 1 && h('select', {id: 'card-kind', 'aria-label': 'Kind', onchange: e => c.kind = +e.target.value}, S.kinds.map(k => h('option', {value: k.id}, k.name)));
+  const guess = () => { if (kind) kind.value = c.kind || (from ? kindFor(howOf(c)) : S.kinds[0].id); };
+  guess();
   return [h('div', {className: 'top'}, h('h2', {}, to ? 'New link' : from ? 'New node, linked' : 'New node'), close), h('form', {onsubmit: async e => {
     e.preventDefault(); const how = from && howOf(c); if (from && !how) return toast('Write how they relate.');
     let id = c.to;
     const ok = await save(async () => {
       if (!to) {
         const there = nodeNamed(c.name);
-        id = there ? there.id : (await call('POST', '/api/node', {map: here, name: c.name, x: c.x, y: c.y, ...from && {kind: kindFor(how)}})).id;
+        id = there ? there.id : (await call('POST', '/api/node', {map: here, name: c.name, x: c.x, y: c.y, ...(c.kind || from) && {kind: c.kind || kindFor(how)}})).id;
       }
       if (from) { const l = await call('POST', '/api/link', {a: c.from, b: id, how}); await think('link', l.id, c.why || ''); }
       card = to ? null : {type: 'node', id};
     });
     if (ok && !to) $(`#node${id}`)?.focus();
-  }}, from && h('b', {}, from.name), from && howChips(c), to ? h('b', {}, to.name) : name, from && h('textarea', {id: 'card-why', className: 'short', value: c.why || '', maxLength: 4000, placeholder: 'Why? (optional)', 'aria-label': 'Why are they connected?', oninput: e => c.why = e.target.value}),
+  }}, from && h('b', {}, from.name), from && howChips(c, guess), to ? h('b', {}, to.name) : name, kind, from && h('textarea', {id: 'card-why', className: 'short', value: c.why || '', maxLength: 4000, placeholder: 'Why? (optional)', 'aria-label': 'Why are they connected?', oninput: e => c.why = e.target.value}),
   h('div', {className: 'foot'}, h('span', {}), h('button', {}, to ? 'Add link' : 'Add to map')))];
 }
 function placeCard() {  // beside its node, and never off the map
