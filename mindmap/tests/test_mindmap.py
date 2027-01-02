@@ -1,5 +1,6 @@
 import importlib
 import json
+import sqlite3
 import subprocess
 import sys
 import threading
@@ -163,6 +164,32 @@ def test_own_sliders(page, m):
     for i in range(18):
         add(page, "slider", map=m, name=f"s{i}", low="a", high="b")
     assert page.post("/api/slider", json={"map": m, "name": "one more", "low": "a", "high": "b"}).status_code == 400
+
+
+def test_slider_colours(page, m):
+    first = lambda: see(page, m)["sliders"][0]
+    assert (first()["low_colour"], first()["high_colour"]) == ("", "")
+    assert page.patch(f"/api/slider/{first()['id']}", json={"low_colour": "red", "high_colour": "blue"}).status_code == 200
+    assert (first()["low_colour"], first()["high_colour"]) == ("red", "blue")
+    for wrong in ("url(x)", "#fff", None, ["red"]):
+        assert page.patch(f"/api/slider/{first()['id']}", json={"low_colour": wrong}).status_code == 400
+    assert first()["low_colour"] == "red"
+
+
+def test_maps_from_before_slider_colours(tmp_path, monkeypatch, module):
+    old, where = tmp_path / "old", "app.db"
+    old.mkdir()
+    db = sqlite3.connect(old / where)
+    db.executescript(f"{module.MIGRATIONS[0]}; PRAGMA user_version = 1;"
+                     "INSERT INTO map (id, name, changed) VALUES (1, 'Made up', 0);"
+                     "INSERT INTO slider (id, map, name, low, high, changed) VALUES (1, 1, 'Cost', 'Free', 'Dear', 0);"
+                     "INSERT INTO kind (id, map, name, changed) VALUES (1, 1, 'Note', 0);"
+                     "INSERT INTO node (id, map, kind, name, changed) VALUES (1, 1, 1, 'Kiln', 0); INSERT INTO rating VALUES (1, 1, 4);")
+    db.close()
+    client = fresh(old, monkeypatch).app.test_client()
+    client.post("/sign-in", data={"password": WORD, "again": WORD})
+    now = see(client, 1)
+    assert now["nodes"][0]["ratings"] == {"1": 4} and now["sliders"][0]["name"] == "Cost" and now["sliders"][0]["low_colour"] == ""
 
 
 def test_links_and_thoughts(page, m):

@@ -59,11 +59,16 @@ MIGRATIONS = [
         id INTEGER PRIMARY KEY, map INTEGER NOT NULL REFERENCES map ON DELETE CASCADE, question TEXT NOT NULL, text TEXT NOT NULL,
         private INTEGER NOT NULL DEFAULT 0, changed REAL NOT NULL)
     """,
+    """
+    ALTER TABLE slider ADD COLUMN low_colour TEXT NOT NULL DEFAULT '';
+    ALTER TABLE slider ADD COLUMN high_colour TEXT NOT NULL DEFAULT ''
+    """,
 ]
 # What a request may set: text fields with their longest length, and lists with their longest item and most items
 TEXTS = {"map": {"name": 60, "purpose": 1000}, "kind": {"name": 30, "about": 300}, "slider": {"name": 40, "low": 30, "high": 30},
          "node": {"name": 80, "about": 2000}, "link": {"how": 40}, "thought": {"text": 4000}, "answer": {"question": 500, "text": 8000}}
 LISTS = {"hows": (200, 30), "questions": (500, 200)}  # a link word can have its meaning behind it, as "part of: The first belongs inside the second"
+COLOURS = {"", "grey", "red", "orange", "yellow", "lime", "green", "blue", "purple", "pink", "brown"}  # for the ends of a slider, each with a light and a dark shade in style.css. Empty is the usual one
 MAY_BE_EMPTY = {"about", "purpose"}
 MOST = {"kind": 6, "slider": 20}  # for each map. There are six shapes to draw kinds with
 TRIES, WAIT = 5, 60  # wrong passwords in a row, then seconds to wait
@@ -289,6 +294,10 @@ def check(table, given, new, on=None):
     if table == "slider":
         if "hidden" in given:
             out["hidden"] = int(bool(given["hidden"]))
+        for field in {"low_colour", "high_colour"} & given.keys():
+            if not isinstance(given[field], str) or given[field] not in COLOURS:
+                raise Wrong("That colour isn't one of the choices.")
+            out[field] = given[field]
         if new:  # not later: the ratings already given would no longer fit
             out["both"] = int(bool(given.get("both")))
     elif table in ("node", "link", "thought", "answer") and "private" in given:
