@@ -181,3 +181,5 @@ input.name{font-size:26px}
 @media(max-width:899px) and (max-height:500px){#card{max-height:calc(100% - 8px)}.foot{position:static}}
 .means:empty{display:none}#card .means{margin-top:6px}
 label>input{font-weight:400;margin-top:6px}
+.sample{display:flex;gap:14px;border:1px solid var(--line);border-radius:8px;padding:10px 12px;margin-top:10px;color:var(--soft)}.sample>:first-child{flex:1;min-width:0}.sample>:last-child{text-align:center;flex:none;max-width:70px}
+.sample .mark{width:auto;height:auto;flex:0 1 auto;min-width:0}.dots{display:flex;align-items:center;justify-content:space-between;height:68px}.sample>:last-child .dots{justify-content:center}.ends{display:flex;justify-content:space-between;gap:12px}.ends>:last-child{text-align:right}
