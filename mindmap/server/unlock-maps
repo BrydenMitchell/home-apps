@@ -6,7 +6,7 @@
 #   unlock-maps restore [NAME.age]  puts it in place of the maps of now, after a yes
 set -euo pipefail
 export PATH=/opt/homebrew/bin:$PATH
-PVE=${PVE:-root@10.1.20.2} SRC=${SRC:-/mnt/pve/pve-backup/encrypted} GUEST=${GUEST:-@GUEST@}
+PVE=${PVE:-root@10.1.20.2} SRC=${SRC:-/mnt/pve/pve-backup/encrypted} GUEST=${GUEST:-114}
 what=${1:-}
 case $what in
   list) ssh "$PVE" "ls -lh $SRC" | grep mindmap-; exit ;;
