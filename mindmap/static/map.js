@@ -24,6 +24,7 @@ class MindMap {
     for (const end of ['pointerup', 'pointercancel']) canvas.addEventListener(end, e => this.up(e));
     canvas.addEventListener('pointerleave', () => { if (this.hover && !this.fingers.size) { this.hover = null; this.draw(); } });
     // Without this, a phone also sends a click to whatever has opened under the finger, such as a slider
+    canvas.addEventListener('touchstart', e => e.preventDefault(), {passive: false});  // or an iPhone selects text when a finger is held down
     canvas.addEventListener('touchend', e => { if (e.cancelable) e.preventDefault(); }, {passive: false});
     canvas.addEventListener('dblclick', e => { if (!this.at(e) && !this.lineAt(e)) this.on.add(...this.inside(e)); });
     canvas.addEventListener('wheel', e => { e.preventDefault(); this.zoom(Math.exp(-e.deltaY * (e.ctrlKey ? .01 : .0015)), e.offsetX, e.offsetY); }, {passive: false});
