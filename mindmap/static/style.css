@@ -197,3 +197,7 @@ button.kind{display:inline-flex;align-items:center;gap:7px}.kind .mark{width:16p
 body.map,header,button,label,.rate,.chips,canvas{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
 input,textarea,button.written{-webkit-user-select:text;user-select:text;-webkit-touch-callout:default}
 .linked button.written,.rate input{-webkit-user-select:none;user-select:none}
+/* While the keyboard is up on a phone: no add bar, unless that is where you type, and only the thought itself on a node's card */
+.keys:not(:has(#find:focus)) #bar{display:none}.keys:not(:has(#find:focus)) #both{padding-bottom:0}
+.keys:not(:has(#find:focus)) #card{max-height:100%;scroll-padding:12px 0 84px}
+.thinking #card>:is(.rate,.kinds,.hint,.chips,.linked){display:none}.thinking #card>textarea{height:auto;min-height:clamp(68px,calc(var(--seen) - 250px),130px)}
