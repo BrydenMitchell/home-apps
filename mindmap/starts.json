@@ -40,12 +40,12 @@
   "colour": 0,
   "size": 1,
   "hows": [
-   "because of",
-   "similar to",
-   "reminds me of",
-   "part of",
-   "leads to",
-   "opposite of"
+   "because of: The second is the reason for the first",
+   "similar to: They have a lot in common",
+   "reminds me of: The first makes you think of the second",
+   "part of: The first belongs inside the second, like a wheel and a bike",
+   "leads to: The first causes the second, like rain and puddles",
+   "opposite of: The first is what the second isn’t, or they pull in opposite directions"
   ],
   "questions": [
    "A friend asks what you've been into lately. What do you say?",
@@ -129,13 +129,13 @@
   "colour": 0,
   "size": 1,
   "hows": [
-   "part of",
-   "leads to",
-   "prevents",
-   "depends on",
-   "example of",
-   "comes from",
-   "contradicts"
+   "part of: The first belongs inside the second, like a wheel and a bike",
+   "leads to: The first causes the second, like rain and puddles",
+   "prevents: The first stops the second from happening",
+   "depends on: The first only works with the second",
+   "example of: The first is one case of the second, like a poodle and a dog",
+   "comes from: The second is where you got the first, like a tip and the book it was in",
+   "contradicts: They can’t both be true"
   ],
   "questions": [
    "What does a beginner need to know first?",
@@ -197,12 +197,12 @@
   "colour": 0,
   "size": 1,
   "hows": [
-   "supports",
-   "gets in the way of",
-   "depends on",
-   "alternative to",
-   "leads to",
-   "part of"
+   "supports: The first helps the second, or is a point in its favour",
+   "gets in the way of: The first makes the second harder",
+   "depends on: The first only works with the second",
+   "alternative to: You would choose one or the other",
+   "leads to: The first causes the second, like rain and puddles",
+   "part of: The first belongs inside the second, like a wheel and a bike"
   ],
   "questions": [
    "What does done look like?",
@@ -231,9 +231,9 @@
   "colour": null,
   "size": null,
   "hows": [
-   "related to",
-   "part of",
-   "leads to"
+   "related to: They have something to do with each other, and no other word fits better",
+   "part of: The first belongs inside the second, like a wheel and a bike",
+   "leads to: The first causes the second, like rain and puddles"
   ],
   "questions": []
  }

@@ -30,7 +30,8 @@ RULES = """You help a person fill in a map of what they know or think. You inter
 The map is called "{name}". {purpose}
 It has nodes and links. Each node is one of these kinds:
 {kinds}
-A link joins two nodes: "from", then how, then "to". Prefer these words: {hows}.
+A link joins two nodes: "from", then how, then "to". Prefer these words, without the meaning in brackets:
+{hows}
 
 From the person's LAST message only, fill in:
 - nodes: new nodes they clearly mentioned that are not on the map yet. Short names. The most valuable ones are those that other nodes can link to as well. "quote" is copied word for word from their message, or empty.
@@ -79,7 +80,7 @@ def describe(now, about):
 
 def messages(now, about, turns):
     rules = RULES.format(name=now["map"]["name"], purpose="Its purpose: " + now["map"]["purpose"] if now["map"]["purpose"] else "",
-                         hows=", ".join(now["map"]["hows"]) or "any short words", kinds="\n".join("- " + k["name"] + (": " + k["about"] if k["about"] else "") for k in now["kinds"]))
+                         hows="\n".join("- " + (f"{word} ({means})" if means else word) for word, _, means in (how.partition(": ") for how in now["map"]["hows"])) or "- any short words", kinds="\n".join("- " + k["name"] + (": " + k["about"] if k["about"] else "") for k in now["kinds"]))
     out = [{"role": "system", "content": rules + "\n\n" + describe(now, about)}]
     # Most chat formats want the person to speak first and the turns to alternate
     if not turns or turns[0]["who"] == "helper":

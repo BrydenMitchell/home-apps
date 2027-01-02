@@ -63,7 +63,7 @@ MIGRATIONS = [
 # What a request may set: text fields with their longest length, and lists with their longest item and most items
 TEXTS = {"map": {"name": 60, "purpose": 1000}, "kind": {"name": 30, "about": 300}, "slider": {"name": 40, "low": 30, "high": 30},
          "node": {"name": 80, "about": 2000}, "link": {"how": 40}, "thought": {"text": 4000}, "answer": {"question": 500, "text": 8000}}
-LISTS = {"hows": (40, 30), "questions": (500, 200)}
+LISTS = {"hows": (200, 30), "questions": (500, 200)}  # a link word can have its meaning behind it, as "part of: The first belongs inside the second"
 MAY_BE_EMPTY = {"about", "purpose"}
 MOST = {"kind": 6, "slider": 20}  # for each map. There are six shapes to draw kinds with
 TRIES, WAIT = 5, 60  # wrong passwords in a row, then seconds to wait
@@ -273,6 +273,8 @@ def check(table, given, new, on=None):
                 items = list(dict.fromkeys(" ".join(i.split()) for i in items if i.strip()))
                 if len(items) > most or any(len(i) > longest for i in items):
                     raise Wrong(f"{most} lines of {longest} characters is the most.")
+                if field == "hows" and any(len(i.split(": ")[0]) > TEXTS["link"]["how"] for i in items):
+                    raise Wrong("That link word is too long. Put a colon and a space between the word and its meaning.")
                 out[field] = json.dumps(items, ensure_ascii=False)
         for field in {"colour", "size"} & given.keys():
             out[field] = given[field] if given[field] is None else row("slider", given[field], on)["id"]
@@ -340,6 +342,7 @@ def whole(number):
     the_map = dict(row("map", number))
     for field in LISTS:
         the_map[field] = json.loads(the_map[field])
+    the_map["hows"] = [MEANINGS.get(how.casefold(), how) for how in the_map["hows"]]  # a familiar word without a meaning gets the usual one
     get = lambda query: [dict(r) for r in db().execute(query, (number,))]
     nodes = "SELECT id FROM node WHERE map = ?1"
     out = {"map": the_map, **{t + "s": get(f"SELECT * FROM {t} WHERE map = ?1 ORDER BY id") for t in ("kind", "slider", "node", "answer")},
@@ -360,7 +363,7 @@ def whole(number):
 def maps():
     return jsonify(maps=[dict(r) for r in db().execute(
         "SELECT id, name, purpose, (SELECT COUNT(*) FROM node WHERE map = map.id) AS nodes FROM map ORDER BY id")],
-        starts=[{"id": s["id"], "name": s["name"], "purpose": s["purpose"], "kinds": [k[0] for k in s["kinds"]], "sliders": [x[0] for x in s["sliders"]]} for s in STARTS],
+        starts=[{"id": s["id"], "name": s["name"], "purpose": s["purpose"], "kinds": s["kinds"], "sliders": [x[0] for x in s["sliders"]]} for s in STARTS],
         helper=helper.ready())
 
 
@@ -493,6 +496,7 @@ def home():
 
 
 STARTS = json.loads((Path(__file__).parent / "starts.json").read_text())
+MEANINGS = {line.split(": ")[0]: line for s in STARTS for line in s["hows"]}
 prepare()
 
 if __name__ == "__main__":
