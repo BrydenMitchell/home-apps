@@ -193,3 +193,7 @@ label>input{font-weight:400;margin-top:6px}
 button.kind{display:inline-flex;align-items:center;gap:7px}.kind .mark{width:16px;height:16px}#card .kinds{margin-top:10px}
 #card .linked .written{min-height:40px;border-top:1px solid var(--line);border-radius:0;margin:0;width:100%;padding:8px 0}#card .linked{margin:0}
 .relations .written>span{display:block}.relations b{color:var(--accent)}#card .relations{margin-top:10px}
+/* Holding a finger down must not select text: not on the map, nor on anything you press. What you write stays selectable */
+body.map,header,button,label,.rate,.chips,canvas{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+input,textarea,button.written{-webkit-user-select:text;user-select:text;-webkit-touch-callout:default}
+.linked button.written,.rate input{-webkit-user-select:none;user-select:none}
